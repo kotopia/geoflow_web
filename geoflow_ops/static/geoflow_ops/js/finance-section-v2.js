@@ -42,7 +42,6 @@
   function applyAccount(form){var a=form.querySelector(".js-fin-account"),org=form.querySelector(".js-fin-org");if(!a||!a.value)return;var o=selectedOption(a),orgId=o?o.dataset.orgUnitId||"":"";if(orgId)setSelect(org,orgId);}
 
   var maps={
-    claim:{record_id:"id",claim_date:"date",due_date:"dueDate",expected_receipt_date:"receiptDate",title:"titleValue",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",claim_type:"claimType",installment:"installment",supply_amount:"supply",vat_amount:"vat",total_amount:"total",status:"status",memo:"memo"},
     invoice:{record_id:"id",written_date:"writtenDate",issued_date:"issuedDate",invoice_type:"type",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",claim_id:"claimId",payment_request_id:"paymentId",approval_no:"approvalNo",supply_amount:"supply",vat_amount:"vat",total_amount:"total",status:"status",memo:"memo"},
     payment:{record_id:"id",request_date:"date",due_date:"dueDate",title:"titleValue",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",amount:"amount",category_code:"category",status:"status",memo:"memo"},
     transaction:{record_id:"id",transaction_date:"date",transaction_type:"type",amount:"amount",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",account_id:"accountId",description:"description",claim_id:"claimId",payment_request_id:"paymentId",category_code:"category",evidence_type:"evidence",memo:"memo"}
@@ -85,6 +84,22 @@
   }
 
   document.addEventListener("DOMContentLoaded",function(){
+    const claimForm=document.querySelector("[data-claim-form]");
+    if(claimForm){
+      const fields=claimForm.elements;
+      function updateClaimFields(){
+        const progress=fields.claim_type.value===claimForm.dataset.progress;
+        claimForm.querySelector("[data-installment]").hidden=!progress;
+        fields.installment.disabled=!progress;
+        fields.expected_receipt_date.disabled=fields.receipt_unknown.checked;
+        fields.expected_receipt_date.required=!fields.receipt_unknown.checked;
+      }
+      fields.claim_type.addEventListener("change",updateClaimFields);
+      fields.receipt_unknown.addEventListener("change",updateClaimFields);
+      updateClaimFields();
+      initChoice(fields.contract_id,"contract");
+      initChoice(fields.partner_id,"partner");
+    }
     document.querySelectorAll("input").forEach(function(el){if(moneyInput(el))prepMoney(el);});
     document.querySelectorAll("form[data-fin-money-form]").forEach(bindMoney);
     document.querySelectorAll("form").forEach(function(form){var c=form.querySelector(".js-fin-contract"),a=form.querySelector(".js-fin-account");if(c)c.addEventListener("change",function(){applyContract(form);});if(a)a.addEventListener("change",function(){applyAccount(form);});});

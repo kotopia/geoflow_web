@@ -157,7 +157,7 @@ def _rows(alias, section=None):
                        (SELECT issued_at FROM fin.claim_documents WHERE claim_id=c.id AND kind='bill'),
                        (SELECT submitted_at FROM fin.claim_documents WHERE claim_id=c.id AND kind='bill'),
                        (SELECT issued_at FROM fin.claim_documents WHERE claim_id=c.id AND kind='statement'),
-                       ARRAY(SELECT l.invoice_id::text FROM fin.issued_invoice_links l WHERE l.claim_id=c.id)
+                       ARRAY(SELECT l.invoice_id::text FROM fin.confirmed_links l WHERE l.claim_id=c.id AND l.invoice_id IS NOT NULL)
                   FROM fin.claims c
                   LEFT JOIN ctr.partners p ON p.id=c.partner_id
                   LEFT JOIN ctr.contracts k ON k.id=c.contract_id
@@ -173,7 +173,7 @@ def _rows(alias, section=None):
                     "id": r[0], "date": r[1], "due_date": r[2], "expected_receipt_date": r[3], "title": r[4],
                     "partner_id": r[5] or "", "partner": r[6], "contract_id": r[7] or "", "contract": r[8],
                     "org_unit_id": r[9] or "", "org_unit": r[10], "supply": r[11], "vat": r[12], "total": r[13],
-                    "claim_type": r[14], "status": r[15], "memo": r[16], "received": r[17], "installment":r[18], "bill":r[19], "submitted":r[20], "statement":r[21], "issued_invoices":r[22],
+                    "claim_type": r[14], "status": r[15], "memo": r[16], "received": r[17], "installment":r[18], "bill":r[19], "submitted":r[20], "statement":r[21], "invoice_ids":r[22],
                     "balance": Decimal(r[13] or 0) - Decimal(r[17] or 0),
                 })
 
@@ -310,28 +310,34 @@ def claim_save(request):
     partner_id = _uuid(request.POST.get("partner_id")) or _uuid(_client_id_from_contract(alias, contract_id))
     project_id = legacy._default_project_id(alias, contract_id)
     supply = legacy._money(request.POST.get("supply_amount")); vat = legacy._money(request.POST.get("vat_amount")); total = supply + vat
-    installment = request.POST.get("installment") or None
-    if installment and (not installment.isascii() or not installment.isdigit() or not 0 < int(installment[:10]) <= 2147483647 or len(installment)>10):
+    claim_type = request.POST.get("claim_type") or None
+    progress = legacy._semantic_code(alias, "finance.value.claim_type.progress", "progress")
+    installment = request.POST.get("installment") if claim_type == progress else None
+    if installment and (not installment.isascii() or not installment.isdigit() or len(installment)>10 or not 0 < int(installment) <= 2147483647):
         return HttpResponseBadRequest("회차는 양의 정수로 입력하세요.")
-    params = [str(contract_id), project_id, str(partner_id) if partner_id else None, str(org_id),
-              request.POST.get("claim_date", ""), request.POST.get("due_date", ""), request.POST.get("expected_receipt_date", ""),
-              request.POST.get("title") or "청구", request.POST.get("claim_type") or None, installment, supply, vat, total,
-              request.POST.get("status") or None, request.POST.get("memo") or None]
+    expected = "" if request.POST.get("receipt_unknown") else request.POST.get("expected_receipt_date", "")
+    if "receipt_known_form" in request.POST and not expected and not request.POST.get("receipt_unknown"):
+        return HttpResponseBadRequest("입금 예정일을 입력하거나 예정일 미정을 선택하세요.")
+    params = [contract_id, project_id, partner_id, org_id, request.POST.get("claim_date", ""), expected,
+              claim_type, installment or None, supply, vat, total, request.POST.get("memo") or None]
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:
             if record_id:
                 cur.execute("""UPDATE fin.claims SET contract_id=%s,project_id=%s,partner_id=%s,my_org_unit_id=%s,
-                    claim_date=NULLIF(%s,'')::date,due_date=NULLIF(%s,'')::date,expected_receipt_date=NULLIF(%s,'')::date,
-                    title=%s,claim_type=%s,installment=%s,supply_amount=%s,vat_amount=%s,total_amount=%s,status=%s,memo=%s,updated_at=now()
-                    WHERE id=%s AND is_deleted=false""", params + [str(record_id)])
+                    claim_date=NULLIF(%s,'')::date,expected_receipt_date=NULLIF(%s,'')::date,
+                    claim_type=%s,installment=%s,supply_amount=%s,vat_amount=%s,total_amount=%s,memo=%s,
+                    status=CASE WHEN %s THEN %s ELSE status END,updated_at=now()
+                    WHERE id=%s AND is_deleted=false""", params + ["status" in request.POST, request.POST.get("status") or None, record_id])
                 messages.success(request, "청구 건을 수정했습니다.")
             else:
-                cur.execute("""INSERT INTO fin.claims(contract_id,project_id,partner_id,my_org_unit_id,claim_date,due_date,
-                    expected_receipt_date,title,claim_type,installment,supply_amount,vat_amount,total_amount,status,memo,created_by)
-                    VALUES(%s,%s,%s,%s,NULLIF(%s,'')::date,NULLIF(%s,'')::date,NULLIF(%s,'')::date,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    params + [legacy._actor(request)])
+                cur.execute("""INSERT INTO fin.claims(contract_id,project_id,partner_id,my_org_unit_id,claim_date,
+                    expected_receipt_date,claim_type,installment,supply_amount,vat_amount,total_amount,memo,title,status,created_by)
+                    SELECT %s,%s,%s,%s,NULLIF(%s,'')::date,NULLIF(%s,'')::date,%s,%s,%s,%s,%s,%s,
+                           COALESCE(NULLIF(%s,''),name),%s,%s FROM ctr.contracts WHERE id=%s RETURNING id""",
+                    params + [request.POST.get("title"),request.POST.get("status") or None,legacy._actor(request),contract_id])
+                record_id = cur.fetchone()[0]
                 messages.success(request, "청구 건을 등록했습니다.")
-    return redirect("tenant:finance_claims")
+    return redirect("tenant:finance_claim_detail", record_id=record_id)
 
 
 def invoice_save(request):

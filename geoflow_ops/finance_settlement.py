@@ -321,11 +321,23 @@ def save_record(request, alias, kind, save):
 
 @login_required
 @require_http_methods(["GET"])
-def claim_detail(request, record_id):
-    alias = require_finance_access(request)
+def claim_detail(request, record_id=None):
+    from .finance_pages_v2 import _master_data
+    from .views_finance import _setting_options
+
+    alias = require_finance_access(request, write=record_id is None)
+    types = _setting_options(alias, "finance.claim_type")
+    context = {"id":record_id, "types":types, "progress_code":_semantic_code(alias, "finance.value.claim_type.progress", "progress"),
+               "can_write":can_edit_finance(request)}
+    if context["can_write"]:
+        orgs, contracts, partners, _, _ = _master_data(alias)
+        context.update(org_units=orgs,contracts=contracts,partners=partners)
+    if record_id is None:
+        return render(request,"geoflow_ops/finance/claim_detail.html",context)
     with connections[alias].cursor() as cur:
         cur.execute(
-            """SELECT c.title,k.name AS contract,p.name AS partner,c.total_amount,
+            """SELECT c.title,k.name AS contract,p.name AS partner,c.total_amount,c.claim_date,c.claim_type,c.installment,
+                c.contract_id::text,c.partner_id::text,c.my_org_unit_id::text,c.supply_amount,c.vat_amount,c.memo,
                 c.expected_receipt_date AS expected,COALESCE(s.settled,0) AS received,
                 c.total_amount-COALESCE(s.settled,0) AS balance
             FROM fin.claims c LEFT JOIN ctr.contracts k ON k.id=c.contract_id
@@ -354,6 +366,9 @@ def claim_detail(request, record_id):
         request,
         "geoflow_ops/finance/claim_detail.html",
         {
+            **context,
+            "type_label":next((t["name"] for t in types if t["code"]==claims[0]["claim_type"]), ""),
+            "invoice_ids":[row["invoice_id"] for row in links if row["invoice_id"]],
             "claim": claims[0],
             "id": record_id,
             "links": links,

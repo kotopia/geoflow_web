@@ -1,0 +1,16 @@
+<form class="card card-body mb-3" method="post" action="{% url 'tenant:finance_claim_save' %}" data-fin-money-form data-claim-form data-progress="{{ progress_code }}">
+{% csrf_token %}<input type="hidden" name="record_id" value="{{ id|default:'' }}"><input type="hidden" name="receipt_known_form" value="1">
+<div class="row g-3">
+<label class="col-md-6">사업명<select class="form-select js-fin-contract" name="contract_id" required><option value="">계약 선택</option>{% for c in contracts %}<option value="{{ c.id }}" data-client-id="{{ c.client_id }}" data-org-unit-id="{{ c.org_unit_id }}" {% if c.id == claim.contract_id %}selected{% endif %}>{{ c.code }} · {{ c.name }}</option>{% endfor %}</select></label>
+<label class="col-md-3">청구처<select class="form-select js-fin-partner" name="partner_id"><option value="">선택</option>{% for p in partners %}<option value="{{ p.id }}" {% if p.id == claim.partner_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="col-md-3">귀속회사<select class="form-select js-fin-org" name="my_org_unit_id" required><option value="">선택</option>{% for o in org_units %}<option value="{{ o.id }}" {% if o.id == claim.my_org_unit_id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+<label class="col-md-3">청구구분<select class="form-select" name="claim_type"><option value="">선택</option>{% for t in types %}<option value="{{ t.code }}" {% if t.code == claim.claim_type %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label class="col-md-2" data-installment {% if claim.claim_type != progress_code %}hidden{% endif %}>기성 회차<input class="form-control" type="number" name="installment" min="1" value="{{ claim.installment|default:'' }}"></label>
+<label class="col-md-3">청구일<input class="form-control" type="date" name="claim_date" value="{{ claim.claim_date|date:'Y-m-d' }}"></label>
+<div class="col-md-4"><label>입금 예정일<input class="form-control" type="date" name="expected_receipt_date" value="{{ claim.expected|date:'Y-m-d' }}"></label>
+<label><input type="checkbox" name="receipt_unknown" {% if not claim.expected %}checked{% endif %}> 예정일 미정</label></div>
+<label class="col-md-4">공급가액<input name="supply_amount" class="form-control" value="{{ claim.supply_amount|default:'0' }}" data-fin-supply></label>
+<label class="col-md-4">부가세<input name="vat_amount" class="form-control" value="{{ claim.vat_amount|default:'0' }}" data-fin-vat></label>
+<label class="col-md-4">합계<input name="total_amount" class="form-control" value="{{ claim.total_amount|default:'0' }}" data-fin-total></label>
+<label>비고<textarea class="form-control" name="memo">{{ claim.memo|default:'' }}</textarea></label>
+<div><button class="btn btn-primary">{% if id %}수정 저장{% else %}청구 등록{% endif %}</button></div></div></form>

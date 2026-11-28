@@ -87,6 +87,7 @@ def finance_section(request, section="claims"):
     return render(request, "geoflow_ops/finance/finance_section.html", {
         "finance_section": section,
         "outstanding": outstanding,
+        "progress_code": v2.legacy._semantic_code(alias, "finance.value.claim_type.progress", "progress") if section == "claims" else None,
         "org_units": org_units,
         "finance_selected_org": selected_org,
         "contracts": contracts,

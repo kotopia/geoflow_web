@@ -1,0 +1,5 @@
+<div class="d-flex gap-1 flex-wrap">
+<a class="btn btn-sm btn-{% if bill %}primary{% else %}secondary{% endif %}" title="청구서 {% if bill %}발급{% else %}미발급{% endif %}" href="{% url 'tenant:finance_claim_document' id 'bill' %}">청구서</a>
+<a class="btn btn-sm btn-{% if statement %}primary{% else %}secondary{% endif %}" title="거래명세서 {% if statement %}발급{% else %}미발급{% endif %}" href="{% url 'tenant:finance_claim_document' id 'statement' %}">거래명세서</a>
+<a class="btn btn-sm btn-{% if invoices %}primary{% else %}secondary{% endif %}" title="세금계산서 {% if invoices %}연결{% else %}미연결{% endif %}" href="{% if invoices|length == 1 %}{% url 'tenant:finance_reconcile' 'invoice' invoices.0 %}{% elif invoices %}{% url 'tenant:finance_claim_detail' id %}#linked-records{% else %}{% url 'tenant:finance_invoices' %}{% endif %}">세금계산서</a>
+</div>
