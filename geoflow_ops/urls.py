@@ -12,6 +12,7 @@ from . import finance_settlement
 urlpatterns = [
     path("finance/ledger/classify/", finance_security_views.classify_transactions, name="finance_classify"),
     path("finance/link/<str:kind>/<uuid:record_id>/", finance_settlement.reconcile, name="finance_reconcile"),
+    path("finance/claims/new/", finance_settlement.claim_detail, name="finance_claim_create"),
     path("finance/claims/<uuid:record_id>/", finance_settlement.claim_detail, name="finance_claim_detail"),
     path("finance/claims/<uuid:record_id>/document/<str:kind>/", finance_settlement.claim_document, name="finance_claim_document"),
     path('', tenant_home, name='home'),
