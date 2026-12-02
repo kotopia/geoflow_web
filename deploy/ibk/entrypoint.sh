@@ -1,12 +1,23 @@
 #!/bin/sh
 set -eu
-# Start the vendor service after the local display is available, as in its systemd unit.
-if [ -z "${DISPLAY:-}" ]; then
-    exec xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24 -nolisten tcp" sh "$0" "$@"
-fi
-xauth_file=$(mktemp /tmp/geoflow-ibk-xauth.XXXXXX)
-cp "$XAUTHORITY" "$xauth_file"
-chown pwuser:pwuser "$xauth_file"
+# Each container has its own display, accessible only over its local Unix socket.
+export DISPLAY=:99
+export XAUTHORITY=/home/pwuser/.ibk-xauthority
+install -m 0600 -o pwuser -g pwuser /dev/null "$XAUTHORITY"
+as_browser_user() {
+    setpriv --reuid=pwuser --regid=pwuser --init-groups "$@"
+}
+cookie=$(mcookie)
+printf 'add %s MIT-MAGIC-COOKIE-1 %s\n' "$DISPLAY" "$cookie" | as_browser_user xauth -q
+unset cookie
+as_browser_user Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp -auth "$XAUTHORITY" </dev/null >/dev/null 2>&1 &
+display_pid=$!
+attempt=0
+until timeout 2 xdpyinfo >/dev/null 2>&1; do
+    kill -0 "$display_pid" && [ "$attempt" -lt 10 ] || { echo 'IBK local display unavailable' >&2; exit 1; }
+    attempt=$((attempt + 1))
+    sleep 1
+done
 if [ "$#" -eq 0 ]; then
     echo "IBK private display ready" >&2
     for exe in "/usr/local/nProtect/nProtect Online Security V1/nosintgdmn" "/usr/local/nProtect/nProtect Online Security V1/NOS/nosmain"; do
@@ -20,6 +31,5 @@ cd /opt/interezen/ipinside
 # The package starts this service at boot and LWSManager in the browser user's session.
 ./LWSDaemon </dev/null >/dev/null 2>&1 &
 export HOME=/home/pwuser USER=pwuser LOGNAME=pwuser
-export XAUTHORITY="$xauth_file"
 if [ "$#" -eq 0 ]; then echo "IBK starting browser session" >&2; fi
 exec timeout -k 3 225 setpriv --reuid=pwuser --regid=pwuser --init-groups dbus-run-session -- python /opt/geoflow/probe.py "$@"
