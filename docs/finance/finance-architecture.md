@@ -229,18 +229,13 @@ IBK와 농협 등 서로 다른 형식을 처리하기 위해 다음을 지원�
 - 입금/출금 금액이 별도 컬럼인 형식
 - 거래일시/적요/상대은행/예금주 등의 서로 다른 header alias
 
-IBK 주거래 통장 시범 수집은 사용자가 PC에서 빠른조회 후 저장한 결과 페이지(HTML) 한 장을 대상으로 한다. 로컬 Python에 lxml와 openpyxl을 설치하고 `python scripts/integrations/ibk_transactions.py result.html ibk.xlsx`를 실행한다. 변환한 파일은 해당 회사와 계좌를 확인한 뒤 입출금대장의 기존 Excel 미리보기에서 검증한다. 여러 페이지는 각각 처리한다. 실계좌 화면 호환성과 무인 조회는 미검증이다.
+#### IBK 주거래 계좌 서버 수집
 
-**Windows 자동 수집 시범**. Edge가 설치된 회사 PC에서 저장소 루트를 열고 같은 Windows 사용자로 실행한다.
+GeoFlow 서버의 `collect_ibk_transactions` 명령이 IBK 빠른조회 등록 계좌에서 최근 1개월 거래를 읽는다. 활성 테넌트·활성 KRW 계좌·계좌번호·귀속회사를 대조한 후 계좌 잠금을 잡고 기존 입출금대장(`fin.transactions`)에 원자적으로 기록한다. 거래 원본은 IBK이며 청구·지급 연결은 사용자가 확인한다. 재조회 시 계좌·거래일시·금액·잔액 등 은행 행과 동일 행의 출현 순번을 이용해 중복을 식별한다. 수기·엑셀과 같은 일자·금액·방향·적요가 겹치면 전체 반영을 중단한다.
 
-```powershell
-python -m pip install playwright keyring lxml openpyxl
-python scripts/integrations/ibk_collect.py register
-python scripts/integrations/ibk_collect.py collect
-.\scripts\integrations\ibk_schedule.ps1 -Time 18:00
-```
+서버 실행 계정의 Python 환경에 Playwright와 Linux용 Chromium 및 시스템 의존성을 설치한다. Chromium 샌드박스를 사용할 수 있어야 한다. systemd 서비스·타이머 예시는 `deploy/systemd/geoflow-ibk-collector.*.example`에 있다. 운영자가 루트만 읽을 수 있는 조회정보 파일을 서버에 설정하면 systemd가 실행 시 전용 디렉터리에 제공한다. JSON 키는 `group_id`(중앙 그룹 UUID), `account_id`(테넌트 계좌 UUID), `start_date`(최초 반영일 YYYY-MM-DD), `account_number`, `pin`, `business_suffix`(사업자번호 뒤 7자리)이다. 번호 값은 문자열이다. 거래 원문이나 조회정보를 로그에 쓰지 않는다.
 
-등록 시 입력한 한 계좌의 조회정보는 Windows 자격 증명 관리자에 보관한다. 수집기는 IBK 공식 거래내역 화면의 1개월 일괄조회를 1회 실행하고 결과 계좌·계속조회 여부·행 수를 확인한다. 확인에 실패하거나 거래가 없는 경우 파일을 만들지 않고 실패로 종료한다. 실행별 조회 결과는 사용자 홈의 `GeoFlow-IBK`에 보관한다. 매일 수집한 파일 사이에는 동일 거래가 포함될 수 있어 입출금대장의 미리보기에서 중복을 확인한다. 예약 작업은 등록한 Windows 사용자가 로그인한 PC에서 실행한다. 예약 해제는 작업 스케줄러의 `GeoFlow-IBK-Primary`, 조회정보 삭제는 자격 증명 관리자의 `GeoFlow.IBK.QuickInquiry` 항목에서 처리한다. 실계좌 검증 전이며 서버 자동 반영은 미구현이다.
+최초에는 같은 서비스 환경에서 `manage.py collect_ibk_transactions`로 수량을 확인한다. 검증 후 `--apply`와 타이머로 매일 18시(한국시간)에 반영한다. 실행 결과와 마지막 실행은 systemd journal/timer에서 확인한다. 1개월보다 오래 중단된 기간은 별도 대사가 필요하다. 운영 서버 연결·실계좌 호환성·배포는 미검증이다.
 
 현재 reader는 `python-calamine`을 사용한다.
 
