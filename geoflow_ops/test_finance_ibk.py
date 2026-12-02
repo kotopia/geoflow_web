@@ -1,6 +1,6 @@
 import os
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from cryptography.fernet import Fernet
@@ -36,3 +36,21 @@ class IBKCollectionTests(SimpleTestCase):
             for scope in [(uuid4(), account, org), (group, uuid4(), org), (group, account, uuid4())]:
                 with self.assertRaises(ValueError):
                     unseal(*scope, token)
+
+    def test_public_form_check_never_fills_credentials_or_submits(self):
+        from .services.ibk_collector import prepare_inquiry, URL
+        page = Mock(url=URL)
+        prepare_inquiry(page)
+        controls = page.locator.return_value.locator.return_value
+        controls.fill.assert_not_called()
+        controls.get_by_text.return_value.click.assert_called_with(trial=True)
+
+    def test_install_dialog_stops_inquiry_before_credentials(self):
+        from .services.ibk_collector import InquiryFailure, prepare_inquiry, URL
+        page = Mock(url=URL)
+        dialog = Mock(message="Agent가 설치되어 있지 않습니다. 설치페이지로 이동하시겠습니까?")
+        page.goto.side_effect = lambda *a, **kw: page.on.call_args.args[1](dialog)
+        with self.assertRaisesMessage(InquiryFailure, "IBK 조회 환경 · 은행 프로그램 설치 안내"):
+            prepare_inquiry(page, ("account", "pin", "business"))
+        page.locator.assert_not_called()
+        dialog.dismiss.assert_called_once()
