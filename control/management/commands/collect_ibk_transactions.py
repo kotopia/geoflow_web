@@ -1,3 +1,7 @@
+import json
+import os
+from pathlib import Path
+import subprocess
 from uuid import uuid4
 
 from django.core.management.base import BaseCommand, CommandError
@@ -33,13 +37,25 @@ class Command(BaseCommand):
                 if account_owner(cur, account, credentials[0]) != org:
                     raise ValueError
             stage = "IBK 조회 브라우저 시작 실패"
-            from playwright.sync_api import sync_playwright
-            with sync_playwright() as driver:
-                browser = driver.chromium.launch(chromium_sandbox=True)
-                page = browser.new_page(service_workers="block")
-                stage = "IBK 조회 화면 처리 실패"
-                rows = collect(page, *credentials)
-                browser.close()
+            if os.environ.get("GEOFLOW_IBK_IMAGE_TAG"):
+                launcher = Path(__file__).resolve().parents[3] / "deploy/ibk/run.sh"
+                proc = subprocess.run(
+                    ["/bin/sh", str(launcher), "collect"], input=json.dumps(credentials),
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=260,
+                )
+                if proc.returncode == 4:
+                    raise InquiryFailure(json.loads(proc.stdout)["status"])
+                if proc.returncode:
+                    raise InquiryFailure("IBK 전용 컨테이너 조회 실패")
+                rows = json.loads(proc.stdout)
+            else:
+                from playwright.sync_api import sync_playwright
+                with sync_playwright() as driver:
+                    browser = driver.chromium.launch(chromium_sandbox=True)
+                    page = browser.new_page(service_workers="block")
+                    stage = "IBK 조회 화면 처리 실패"
+                    rows = collect(page, *credentials)
+                    browser.close()
             stage = "IBK 거래일시·금액 판독 실패"
             entries = list(ledger_entries(rows, account, since))
             stage = "입출금대장 반영 실패"

@@ -3,7 +3,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     ca-certificates curl sudo lsb-release libnss3-tools desktop-file-utils \
     && mkdir -p /home/pwuser/.pki/nssdb /etc/xdg/autostart \
     && certutil -N --empty-password -d sql:/home/pwuser/.pki/nssdb \
-    && curl -fsS --proto '=https' https://kiup.ibk.co.kr/IBK/uib/sw/interezen/agent/IPinside-LWS.x86_64.deb -o /tmp/ipinside.deb \
+    && curl -fsS --connect-timeout 10 --max-time 45 --retry 2 --proto '=https' https://kiup.ibk.co.kr/IBK/uib/sw/interezen/agent/IPinside-LWS.x86_64.deb -o /tmp/ipinside.deb \
     && echo 'e0f1ed5ebd500dd94796ce68b2287525c44ebe5a069af111056cafe45f400c12  /tmp/ipinside.deb' | sha256sum -c - \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/ipinside.deb \
     && certutil -L -d sql:/home/pwuser/.pki/nssdb -n 'Interezen CA' >/dev/null \

@@ -115,8 +115,8 @@ def prepare_inquiry(page, credentials=None, *, agent=False):
             submit.click(trial=credentials is None)
 
 
-def collect(page, account, pin, business):
-    prepare_inquiry(page, (account, pin, business))
+def collect(page, account, pin, business, *, agent=False):
+    prepare_inquiry(page, (account, pin, business), agent=agent)
     with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
         result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
         result.first.wait_for(timeout=90000)
