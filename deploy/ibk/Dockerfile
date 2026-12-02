@@ -12,6 +12,11 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && chown -R pwuser:pwuser /home/pwuser/.pki \
     && rm -f /tmp/ipinside.deb && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir playwright==1.55.0
+RUN curl -fsS --connect-timeout 10 --max-time 90 --retry 2 --proto '=https' \
+      https://supdate.nprotect.net/nprotect/nos_service/linux/setup/nprotect-online-security-1.0-1.x64.deb -o /tmp/nos.deb \
+    && echo 'ea984973ca54f508c0a7e40389c12233e45b95104c26ee8908582d8dcaa299f6  /tmp/nos.deb' | sha256sum -c - \
+    && DEBIAN_FRONTEND=noninteractive dpkg -i /tmp/nos.deb \
+    && rm /tmp/nos.deb
 COPY geoflow_ops/services/ibk_collector.py deploy/ibk/probe.py deploy/ibk/entrypoint.sh /opt/geoflow/
 WORKDIR /opt/geoflow
 ENTRYPOINT ["sh","/opt/geoflow/entrypoint.sh"]

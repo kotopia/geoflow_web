@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+/etc/init.d/nosintgdmn start </dev/null >/dev/null 2>&1
 cd /opt/interezen/ipinside
 # The package starts this service at boot and LWSManager in the browser user's session.
 ./LWSDaemon </dev/null >/dev/null 2>&1 &
