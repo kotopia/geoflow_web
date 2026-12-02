@@ -229,6 +229,8 @@ IBK와 농협 등 서로 다른 형식을 처리하기 위해 다음을 지원�
 - 입금/출금 금액이 별도 컬럼인 형식
 - 거래일시/적요/상대은행/예금주 등의 서로 다른 header alias
 
+IBK 주거래 통장 시범 수집은 사용자가 PC에서 빠른조회 후 저장한 결과 페이지(HTML) 한 장을 대상으로 한다. 로컬 Python에 lxml와 openpyxl을 설치하고 `python scripts/integrations/ibk_transactions.py result.html ibk.xlsx`를 실행한다. 변환한 파일은 해당 회사와 계좌를 확인한 뒤 입출금대장의 기존 Excel 미리보기에서 검증한다. 여러 페이지는 각각 처리한다. 실계좌 화면 호환성과 무인 조회는 미검증이다.
+
 현재 reader는 `python-calamine`을 사용한다.
 
 ---
