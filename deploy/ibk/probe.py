@@ -39,12 +39,14 @@ with sync_playwright() as playwright:
                 path = urlsplit(response.url).path
                 if path.endswith(("/jquery-1.9.1.js", "/common.js", "/IPinside_v6.js")):
                     print("Public script", urlsplit(response.url).hostname, path.rsplit("/", 1)[-1],
-                          response.status, flush=True)
+                          response.status, response.headers.get("content-type", ""), flush=True)
                 if response.url == URL:
                     print(f"IBK public document HTTP {response.status}", flush=True)
                 if response.url.startswith("https://127.0.0.1:21300/"):
                     print(f"IBK local agent HTTP {response.status}", flush=True)
 
+            page.on("request", lambda req: print("IBK local agent request started", flush=True)
+                    if req.url.startswith("https://127.0.0.1:21300/") else None)
             page.on("response", report_response)
             def report_failure(req):
                 path = urlsplit(req.url).path

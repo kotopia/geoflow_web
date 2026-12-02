@@ -78,13 +78,19 @@ def inquiry_form(page, *, agent=False):
     try:
         with inquiry_stage("IBK 조회 화면 열기 실패"):
             try:
-                page.goto(URL, wait_until="load")
+                page.goto(URL, wait_until="commit")
             except Exception as exc:
-                # Chromium can see a network change while the container network starts.
-                if not agent or "net::ERR_NETWORK_CHANGED" not in str(exc):
+                if not agent or not any(code in str(exc) for code in
+                                        ("net::ERR_NETWORK_CHANGED", "net::ERR_ABORTED")):
                     raise
                 check_dialog()
-                page.goto(URL, wait_until="load")
+                # Chromium can finish the original navigation after reporting a network change.
+                try:
+                    page.wait_for_url(URL, wait_until="commit", timeout=5000)
+                except Exception:
+                    check_dialog()
+                    page.goto(URL, wait_until="commit")
+            page.wait_for_load_state("domcontentloaded")
             if page.url != URL:
                 raise InquiryFailure("IBK 조회 화면 이동 감지")
         check_dialog()
