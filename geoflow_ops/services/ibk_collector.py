@@ -1,5 +1,6 @@
 """Server-side IBK corporate quick inquiry through the bank's visible controls."""
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -20,6 +21,30 @@ def check_credentials(account, pin, business):
         raise ValueError("입력 자릿수를 확인하세요.")
 
 
+class InquiryFailure(Exception):
+    """Only predefined messages may be persisted in collection status."""
+
+
+@contextmanager
+def inquiry_stage(message):
+    try:
+        yield
+    except InquiryFailure:
+        raise
+    except Exception:
+        raise InquiryFailure(message) from None
+
+
+def rejection_status(message):
+    if re.search(r"비밀번호.{0,20}(오류|불일치|틀|상이)", message):
+        return "IBK 응답 · 비밀번호 확인 필요"
+    if re.search(r"사업자.{0,20}(오류|불일치|틀|상이)", message):
+        return "IBK 응답 · 사업자번호 확인 필요"
+    if "빠른조회" in message and any(word in message for word in ("미등록", "미신청")):
+        return "IBK 응답 · 빠른조회 등록 확인 필요"
+    return "IBK 응답 · 은행 오류 안내"
+
+
 def collect(page, account, pin, business):
     def restrict(route):
         url = urlsplit(route.request.url)
@@ -29,35 +54,44 @@ def collect(page, account, pin, business):
             route.abort()
 
     page.context.route("**/*", restrict)
-    page.goto(URL, wait_until="domcontentloaded")
-    if page.url != URL:
-        raise ValueError("IBK 거래내역 조회 주소를 확인하세요.")
-    for selector, value in [("#in_cus_acn", account), ("#acnt_pwd", pin), ("#rnno", business)]:
-        page.locator(selector).fill(value)
-    page.get_by_role("link", name="1개월", exact=True).click()
-    page.get_by_role("link", name="일괄조회", exact=True).click()
-    page.locator("#spn_cus_acn_4:visible").wait_for(timeout=90000)
+    with inquiry_stage("IBK 조회 화면 열기 실패"):
+        page.goto(URL, wait_until="domcontentloaded")
+        if page.url != URL:
+            raise ValueError("IBK 거래내역 조회 주소를 확인하세요.")
+    with inquiry_stage("IBK 조회 양식 입력·제출 실패"):
+        for selector, value in [("#in_cus_acn", account), ("#acnt_pwd", pin), ("#rnno", business)]:
+            page.locator(selector).fill(value)
+        page.get_by_role("link", name="1개월", exact=True).click()
+        page.get_by_role("link", name="일괄조회", exact=True).click()
+    with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
+        result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
+        result.first.wait_for(timeout=90000)
+        error = page.locator("#n_attention2")
+        if error.is_visible():
+            raise InquiryFailure(rejection_status(error.inner_text()))
     result_account = page.locator("#spn_cus_acn_4").inner_text()
     if re.sub(r"[-\s]", "", result_account) != account:
-        raise ValueError("조회 결과 계좌를 확인할 수 없습니다.")
-    page.wait_for_function("""() => {
-        const grid = window.grid_area_Sheet;
-        return document.querySelector('#W_SRVR_DATA_DLPR_EN')?.value === 'N'
-          && document.querySelector('#btn_def')?.offsetWidth
-          && ((grid && grid.RowCount() > 0) ||
-              (document.querySelector('#no_data')?.offsetWidth &&
-               /거래내역이 없습니다|조회된 내역이 없습니다/.test(document.querySelector('#grid_msg')?.innerText)));
-    }""", timeout=60000)
+        raise InquiryFailure("IBK 조회 결과 계좌 대조 실패")
+    with inquiry_stage("IBK 거래표 전체 로딩 확인 실패"):
+        page.wait_for_function("""() => {
+            const grid = window.grid_area_Sheet;
+            return document.querySelector('#W_SRVR_DATA_DLPR_EN')?.value === 'N'
+              && document.querySelector('#btn_def')?.offsetWidth
+              && ((grid && grid.RowCount() > 0) ||
+                  (document.querySelector('#no_data')?.offsetWidth &&
+                   /거래내역이 없습니다|조회된 내역이 없습니다/.test(document.querySelector('#grid_msg')?.innerText)));
+        }""", timeout=60000)
     if page.locator("#no_data").is_visible():
         return []
-    rows = page.evaluate("""columns => {
-        const grid = window.grid_area_Sheet;
-        const rows = [];
-        for (let i = grid.GetDataFirstRow(); i <= grid.GetDataLastRow(); i++) {
-            if (grid.Rows[i]?.SubSumRow) continue;
-            rows.push(columns.map(col => String(grid.GetCellText(i, col) ?? '')));
-        }
-        if (rows.length !== grid.RowCount()) throw Error('row count');
+    with inquiry_stage("IBK 거래표 행 판독 실패"):
+        rows = page.evaluate("""columns => {
+            const grid = window.grid_area_Sheet;
+            const rows = [];
+            for (let i = grid.GetDataFirstRow(); i <= grid.GetDataLastRow(); i++) {
+                if (grid.Rows[i]?.SubSumRow) continue;
+                rows.push(columns.map(col => String(grid.GetCellText(i, col) ?? '')));
+            }
+            if (rows.length !== grid.RowCount()) throw Error('row count');
         return rows;
     }""", list(COLUMNS))
     if not rows or any(not re.match(r"^[0-9]{4}[-./]?[0-9]{2}[-./]?[0-9]{2}", row[0])
