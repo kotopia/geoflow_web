@@ -27,9 +27,13 @@ for _ in range(50):
 else:
     sys.exit(f"IBK agent listener unavailable (manager status {manager.poll()})")
 
+if not sys.argv[1:]:
+    print("IPinside listener ready", flush=True)
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=False, chromium_sandbox=True)
     try:
+        if not sys.argv[1:]:
+            print("Chromium started", flush=True)
         page = browser.new_page(service_workers="block")
         if sys.argv[1:] == ["collect"]:
             credentials = json.load(sys.stdin)
