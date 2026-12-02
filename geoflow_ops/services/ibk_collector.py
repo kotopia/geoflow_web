@@ -68,7 +68,9 @@ def inquiry_form(page, *, agent=False):
             route.continue_()
         elif (agent and url.scheme == "https" and route.request.frame.url == URL
               and ((url.netloc == "127.0.0.1:21300" and url.path == "/" and route.request.method == "GET")
-                   or (url.netloc == "127.0.0.1:14440" and route.request.method in {"GET", "POST", "OPTIONS"}))):
+                   or (url.netloc == "127.0.0.1:14440" and route.request.method in {"GET", "POST", "OPTIONS"})
+                   or (url.netloc == "supdate.nprotect.net"
+                       and url.path == "/nprotect/nos_service/nos.service" and route.request.method == "GET"))):
             route.continue_()
         else:
             route.abort()

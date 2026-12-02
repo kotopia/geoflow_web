@@ -1,6 +1,6 @@
 FROM mcr.microsoft.com/playwright/python:v1.55.0-jammy
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl ethtool policykit-1 libnss3-tools net-tools \
+    ca-certificates curl ethtool iproute2 policykit-1 libnss3-tools net-tools \
     && mkdir -p /home/pwuser/.pki/nssdb \
     && certutil -N --empty-password -d sql:/home/pwuser/.pki/nssdb \
     && curl -fsS --connect-timeout 10 --max-time 45 --retry 2 --proto '=https' https://kiup.ibk.co.kr/IBK/uib/sw/interezen/agent/IPinside-LWS.x86_64.deb -o /tmp/ipinside.deb \
