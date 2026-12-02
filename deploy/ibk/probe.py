@@ -6,6 +6,8 @@ import subprocess
 import time
 import sys
 
+from urllib.parse import urlsplit
+
 from playwright.sync_api import sync_playwright
 
 from ibk_collector import URL, InquiryFailure, check_credentials, collect, prepare_inquiry
@@ -59,8 +61,15 @@ with sync_playwright() as playwright:
             print("Bank inquiry document:", page.url == URL, flush=True)
             print("Public account field:", page.locator("#in_cus_acn").count(), flush=True)
             print("Official agent script:", page.locator('script[src*="/interezen/"]').count(), flush=True)
-            if page.url == URL:
+            address = urlsplit(page.url)
+            if address.hostname == "kiup.ibk.co.kr":
+                print("Bank page path:", address.path, flush=True)
                 print("Bank page title:", page.title()[:120], flush=True)
+                # Only classify the public response, never emit its body or session data.
+                content = page.locator("body").inner_text(timeout=5000)
+                for message in ("해외", "접속이 제한", "서비스 이용", "설치", "접근이 제한", "오류"):
+                    if message in content:
+                        print("Public notice contains:", message, flush=True)
         if sys.argv[1:] == ["collect"]:
             # InquiryFailure contains only a predefined status in the collector.
             print(json.dumps({"status": str(exc)}))
