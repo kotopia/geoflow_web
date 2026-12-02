@@ -77,8 +77,12 @@ with sync_playwright() as playwright:
                 print("Bank page title:", page.title()[:120], flush=True)
                 if address.path == "/uib/jsp/common/install_vp.jsp":
                     product = parse_qs(address.query).get("P_name", [""])[0].lower()
-                    if product in {"ipinsidelws", "delfino", "nprotect", "touchennxkey", "veraport"}:
+                    if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", product):
                         print("Bank requested installer:", product, flush=True)
+                    for row in page.locator("table tr").all_inner_texts():
+                        for name in ("IPinside", "nProtect", "TouchEn", "Veraport", "Delfino"):
+                            if name.lower() in row.lower() and re.search(r"미설치|설치 필요|설치되지", row):
+                                print("Bank marks product missing:", name, flush=True)
                 # Only classify the public response, never emit its body or session data.
                 content = page.locator("body").inner_text(timeout=5000)
                 for message in ("해외", "접속이 제한", "서비스 이용", "설치", "접근이 제한", "오류"):
