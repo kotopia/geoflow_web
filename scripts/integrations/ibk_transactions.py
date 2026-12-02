@@ -41,12 +41,7 @@ def extract_transactions(html):
     return matches[0]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("html", type=Path)
-    parser.add_argument("xlsx", type=Path)
-    args = parser.parse_args()
-    rows = extract_transactions(args.html.read_bytes())
+def write_workbook(rows, path):
     book = Workbook(write_only=True)
     sheet = book.create_sheet("IBK")
     for row in rows:
@@ -56,8 +51,17 @@ def main():
             cell.data_type = "s"
             cells.append(cell)
         sheet.append(cells)
-    with args.xlsx.open("xb") as output:
+    with path.open("xb") as output:
         book.save(output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("html", type=Path)
+    parser.add_argument("xlsx", type=Path)
+    args = parser.parse_args()
+    rows = extract_transactions(args.html.read_bytes())
+    write_workbook(rows, args.xlsx)
     print(f"거래내역 {len(rows) - 1}건")
 
 

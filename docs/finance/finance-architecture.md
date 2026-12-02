@@ -231,6 +231,17 @@ IBK와 농협 등 서로 다른 형식을 처리하기 위해 다음을 지원�
 
 IBK 주거래 통장 시범 수집은 사용자가 PC에서 빠른조회 후 저장한 결과 페이지(HTML) 한 장을 대상으로 한다. 로컬 Python에 lxml와 openpyxl을 설치하고 `python scripts/integrations/ibk_transactions.py result.html ibk.xlsx`를 실행한다. 변환한 파일은 해당 회사와 계좌를 확인한 뒤 입출금대장의 기존 Excel 미리보기에서 검증한다. 여러 페이지는 각각 처리한다. 실계좌 화면 호환성과 무인 조회는 미검증이다.
 
+**Windows 자동 수집 시범**. Edge가 설치된 회사 PC에서 저장소 루트를 열고 같은 Windows 사용자로 실행한다.
+
+```powershell
+python -m pip install playwright keyring lxml openpyxl
+python scripts/integrations/ibk_collect.py register
+python scripts/integrations/ibk_collect.py collect
+.\scripts\integrations\ibk_schedule.ps1 -Time 18:00
+```
+
+등록 시 입력한 한 계좌의 조회정보는 Windows 자격 증명 관리자에 보관한다. 수집기는 IBK 공식 거래내역 화면의 1개월 일괄조회를 1회 실행하고 결과 계좌·계속조회 여부·행 수를 확인한다. 확인에 실패하거나 거래가 없는 경우 파일을 만들지 않고 실패로 종료한다. 실행별 조회 결과는 사용자 홈의 `GeoFlow-IBK`에 보관한다. 매일 수집한 파일 사이에는 동일 거래가 포함될 수 있어 입출금대장의 미리보기에서 중복을 확인한다. 예약 작업은 등록한 Windows 사용자가 로그인한 PC에서 실행한다. 예약 해제는 작업 스케줄러의 `GeoFlow-IBK-Primary`, 조회정보 삭제는 자격 증명 관리자의 `GeoFlow.IBK.QuickInquiry` 항목에서 처리한다. 실계좌 검증 전이며 서버 자동 반영은 미구현이다.
+
 현재 reader는 `python-calamine`을 사용한다.
 
 ---
