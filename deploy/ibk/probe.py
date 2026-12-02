@@ -26,6 +26,22 @@ for _ in range(50):
 else:
     sys.exit(f"IBK agent listener unavailable (manager status {manager.poll()})")
 
+# The IBK NOS client checks ten local ports starting at 14440. Only the
+# endpoint that is actually listening in this isolated container is needed.
+def wait_for_nos():
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        for port in range(14440, 14450):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    return port
+            except OSError:
+                continue
+        time.sleep(1)
+    sys.exit("NOS listener unavailable on vendor ports after 45 seconds")
+
+
+nos_port = wait_for_nos()
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(chromium_sandbox=True)
     try:
@@ -33,7 +49,7 @@ with sync_playwright() as playwright:
         if sys.argv[1:] == ["collect"]:
             credentials = json.load(sys.stdin)
             check_credentials(*credentials)
-            print(json.dumps(collect(page, *credentials, agent=True)))
+            print(json.dumps(collect(page, *credentials, agent=True, nos_port=nos_port)))
         elif not sys.argv[1:]:
             def report_response(response):
                 path = urlsplit(response.url).path
@@ -64,7 +80,7 @@ with sync_playwright() as playwright:
             page.on("pageerror", lambda error: print("Page script error:", type(error).__name__,
                     str(error).split("\n")[0][:120], flush=True))
             page.on("crash", lambda _: print("Chromium page crashed", flush=True))
-            prepare_inquiry(page, agent=True)
+            prepare_inquiry(page, agent=True, nos_port=nos_port)
             print("IBK agent recognized and public form ready")
         else:
             sys.exit("unknown IBK command")

@@ -46,7 +46,7 @@ def rejection_status(message):
 
 
 @contextmanager
-def inquiry_form(page, *, agent=False):
+def inquiry_form(page, *, agent=False, nos_port=14440):
     blocked = None
 
     def check_dialog():
@@ -68,7 +68,7 @@ def inquiry_form(page, *, agent=False):
             route.continue_()
         elif (agent and url.scheme == "https" and route.request.frame.url == URL
               and ((url.netloc == "127.0.0.1:21300" and url.path == "/" and route.request.method == "GET")
-                   or (url.netloc == "127.0.0.1:14440" and route.request.method in {"GET", "POST", "OPTIONS"})
+                   or (14440 <= nos_port < 14450 and url.netloc == f"127.0.0.1:{nos_port}" and route.request.method in {"GET", "POST", "OPTIONS"})
                    or (url.netloc == "supdate.nprotect.net"
                        and url.path == "/nprotect/nos_service/nos.service" and route.request.method == "GET"))):
             route.continue_()
@@ -124,8 +124,8 @@ def inquiry_form(page, *, agent=False):
             raise InquiryFailure(blocked) from None
 
 
-def prepare_inquiry(page, credentials=None, *, agent=False):
-    with inquiry_form(page, agent=agent) as (form, check_dialog):
+def prepare_inquiry(page, credentials=None, *, agent=False, nos_port=14440):
+    with inquiry_form(page, agent=agent, nos_port=nos_port) as (form, check_dialog):
         for index, (selector, status) in enumerate((
             ("#in_cus_acn", "IBK 계좌번호 입력란 확인 실패"),
             ("#acnt_pwd", "IBK 비밀번호 입력란 확인 실패"),
@@ -147,8 +147,8 @@ def prepare_inquiry(page, credentials=None, *, agent=False):
             submit.click(trial=credentials is None)
 
 
-def collect(page, account, pin, business, *, agent=False):
-    prepare_inquiry(page, (account, pin, business), agent=agent)
+def collect(page, account, pin, business, *, agent=False, nos_port=14440):
+    prepare_inquiry(page, (account, pin, business), agent=agent, nos_port=nos_port)
     with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
         result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
         result.first.wait_for(timeout=90000)
