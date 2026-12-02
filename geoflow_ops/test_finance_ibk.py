@@ -54,3 +54,30 @@ class IBKCollectionTests(SimpleTestCase):
             prepare_inquiry(page, ("account", "pin", "business"))
         page.locator.assert_not_called()
         dialog.dismiss.assert_called_once()
+
+    def test_container_requires_agent_before_form_access(self):
+        from .services.ibk_collector import InquiryFailure, prepare_inquiry, URL
+        page = Mock(url=URL)
+        page.wait_for_function.side_effect = TimeoutError
+        with self.assertRaisesMessage(InquiryFailure, "IBK 보안 프로그램 연결 확인 실패"):
+            prepare_inquiry(page, ("account", "pin", "business"), agent=True)
+        page.locator.assert_not_called()
+
+    def test_local_agent_route_is_scoped_to_inquiry_and_container(self):
+        from .services.ibk_collector import inquiry_form, URL
+        for enabled, origin, address, allowed in (
+            (True, URL, "https://127.0.0.1:21300/?t=test", True),
+            (False, URL, "https://127.0.0.1:21300/?t=test", False),
+            (True, URL, "https://127.0.0.1:8000/", False),
+            (True, "https://www.ibk.co.kr/", "https://127.0.0.1:21300/", False),
+        ):
+            with self.subTest(enabled=enabled, origin=origin, address=address):
+                page = Mock(url=URL)
+                route = Mock()
+                route.request.url = address
+                route.request.frame.url = origin
+                route.request.method = "GET"
+                with inquiry_form(page, agent=enabled):
+                    page.context.route.call_args.args[1](route)
+                self.assertEqual(route.continue_.called, allowed)
+                self.assertEqual(route.abort.called, not allowed)

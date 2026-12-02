@@ -46,7 +46,7 @@ def rejection_status(message):
 
 
 @contextmanager
-def inquiry_form(page):
+def inquiry_form(page, *, agent=False):
     blocked = None
 
     def check_dialog():
@@ -66,6 +66,10 @@ def inquiry_form(page):
         url = urlsplit(route.request.url)
         if url.scheme == "https" and url.hostname in {"kiup.ibk.co.kr", "www.ibk.co.kr"}:
             route.continue_()
+        elif (agent and url.scheme == "https" and url.netloc == "127.0.0.1:21300"
+              and url.path == "/" and route.request.method == "GET"
+              and route.request.frame.url == URL):
+            route.continue_()
         else:
             route.abort()
 
@@ -73,10 +77,27 @@ def inquiry_form(page):
     page.on("dialog", dismiss_dialog)
     try:
         with inquiry_stage("IBK 조회 화면 열기 실패"):
-            page.goto(URL, wait_until="load")
+            try:
+                page.goto(URL, wait_until="commit")
+            except Exception as exc:
+                if not agent or not any(code in str(exc) for code in
+                                        ("net::ERR_NETWORK_CHANGED", "net::ERR_ABORTED")):
+                    raise
+                check_dialog()
+                # Chromium can finish the original navigation after reporting a network change.
+                try:
+                    page.wait_for_url(URL, wait_until="commit", timeout=5000)
+                except Exception:
+                    check_dialog()
+                    page.goto(URL, wait_until="commit")
+            page.wait_for_load_state("domcontentloaded")
             if page.url != URL:
                 raise InquiryFailure("IBK 조회 화면 이동 감지")
         check_dialog()
+        if agent:
+            with inquiry_stage("IBK 보안 프로그램 연결 확인 실패"):
+                page.wait_for_function("() => Boolean(document.querySelector('#ipinsideData')?.value)")
+            check_dialog()
         yield page.locator('form[name="form1"]'), check_dialog
     finally:
         page.remove_listener("dialog", dismiss_dialog)
@@ -84,8 +105,8 @@ def inquiry_form(page):
             raise InquiryFailure(blocked) from None
 
 
-def prepare_inquiry(page, credentials=None):
-    with inquiry_form(page) as (form, check_dialog):
+def prepare_inquiry(page, credentials=None, *, agent=False):
+    with inquiry_form(page, agent=agent) as (form, check_dialog):
         for index, (selector, status) in enumerate((
             ("#in_cus_acn", "IBK 계좌번호 입력란 확인 실패"),
             ("#acnt_pwd", "IBK 비밀번호 입력란 확인 실패"),
@@ -107,8 +128,8 @@ def prepare_inquiry(page, credentials=None):
             submit.click(trial=credentials is None)
 
 
-def collect(page, account, pin, business):
-    prepare_inquiry(page, (account, pin, business))
+def collect(page, account, pin, business, *, agent=False):
+    prepare_inquiry(page, (account, pin, business), agent=agent)
     with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
         result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
         result.first.wait_for(timeout=90000)

@@ -1,0 +1,20 @@
+name: IBK isolated public form check
+on:
+  pull_request:
+    paths:
+      - 'deploy/ibk/**'
+      - '.github/workflows/ibk-container-check.yml'
+permissions:
+  contents: read
+jobs:
+  public-form:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated bank client
+        run: podman build -f deploy/ibk/Dockerfile -t localhost/geoflow-ibk .
+      - name: Verify official agent without account credentials
+        run: podman run --rm --shm-size=256m --memory=1g --pids-limit=256 localhost/geoflow-ibk

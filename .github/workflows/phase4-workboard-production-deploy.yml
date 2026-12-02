@@ -6,6 +6,7 @@ on:
       - release/stabilized-deploy
     paths:
       - .github/workflows/phase4-workboard-production-deploy.yml
+      - deploy/ibk/**
       - geoflow_ops/services/ibk_collector.py
       - control/management/commands/collect_ibk_transactions.py
       - scripts/ops/activate_ibk_collector.sh
@@ -380,23 +381,8 @@ jobs:
           if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- "$ibk_script"; then
             bash "$repo/$ibk_script" "$repo" cheonan_db
           fi
-          if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- geoflow_ops/services/ibk_collector.py; then
-            ibk_user=$(systemctl show geoflow-ibk-collector.service -p User --value)
-            test -n "$ibk_user" && test "$ibk_user" != root || exit 1
-            sudo -n -H -u "$ibk_user" env PYTHONPATH="$repo:/var/lib/geoflow-ibk/packages" PLAYWRIGHT_BROWSERS_PATH=/var/lib/geoflow-ibk/browsers "$python" - <<'PYIBK'
-          from playwright.sync_api import sync_playwright
-          from geoflow_ops.services.ibk_collector import InquiryFailure, prepare_inquiry
-          with sync_playwright() as driver:
-              browser = driver.chromium.launch(chromium_sandbox=True)
-              try:
-                  prepare_inquiry(browser.new_page(service_workers="block"))
-              except InquiryFailure as exc:
-                  print(f"::warning::IBK public form check: {exc}")
-              else:
-                  print("IBK public form ready (no account inquiry submitted)")
-              finally:
-                  browser.close()
-          PYIBK
+          if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- deploy/ibk geoflow_ops/services/ibk_collector.py; then
+            bash "$repo/deploy/ibk/activate.sh" "$repo"
           fi
           "$python" "$repo/manage.py" collectstatic --noinput
 
