@@ -36,6 +36,10 @@ with sync_playwright() as playwright:
             print(json.dumps(collect(page, *credentials, agent=True)))
         elif not sys.argv[1:]:
             def report_response(response):
+                path = urlsplit(response.url).path
+                if path.endswith(("/jquery-1.9.1.js", "/common.js", "/IPinside_v6.js")):
+                    print("Public script", urlsplit(response.url).hostname, path.rsplit("/", 1)[-1],
+                          response.status, flush=True)
                 if response.url == URL:
                     print(f"IBK public document HTTP {response.status}", flush=True)
                 if response.url.startswith("https://127.0.0.1:21300/"):
@@ -43,6 +47,10 @@ with sync_playwright() as playwright:
 
             page.on("response", report_response)
             def report_failure(req):
+                path = urlsplit(req.url).path
+                if path.endswith(("/jquery-1.9.1.js", "/common.js", "/IPinside_v6.js")):
+                    print("Failed public script", urlsplit(req.url).hostname, path.rsplit("/", 1)[-1],
+                          (req.failure or "")[:50], flush=True)
                 if req.url == URL or req.url.startswith("https://127.0.0.1:21300/"):
                     category = "bank page" if req.url == URL else "local agent"
                     error = re.search(r"net::ERR_[A-Z_]+", req.failure or "")
