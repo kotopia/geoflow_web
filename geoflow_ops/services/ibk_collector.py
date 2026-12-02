@@ -45,7 +45,23 @@ def rejection_status(message):
     return "IBK 응답 · 은행 오류 안내"
 
 
-def collect(page, account, pin, business):
+@contextmanager
+def inquiry_form(page):
+    blocked = None
+
+    def check_dialog():
+        if blocked:
+            raise InquiryFailure(blocked)
+
+    def dismiss_dialog(dialog):
+        nonlocal blocked
+        message = dialog.message.lower()
+        if "설치" in message and ("agent" in message or "프로그램" in message):
+            blocked = "IBK 조회 환경 · 은행 프로그램 설치 안내"
+        elif blocked is None:
+            blocked = "IBK 조회 중 은행 안내창 표시"
+        dialog.dismiss()
+
     def restrict(route):
         url = urlsplit(route.request.url)
         if url.scheme == "https" and url.hostname in {"kiup.ibk.co.kr", "www.ibk.co.kr"}:
@@ -54,15 +70,45 @@ def collect(page, account, pin, business):
             route.abort()
 
     page.context.route("**/*", restrict)
-    with inquiry_stage("IBK 조회 화면 열기 실패"):
-        page.goto(URL, wait_until="domcontentloaded")
-        if page.url != URL:
-            raise ValueError("IBK 거래내역 조회 주소를 확인하세요.")
-    with inquiry_stage("IBK 조회 양식 입력·제출 실패"):
-        for selector, value in [("#in_cus_acn", account), ("#acnt_pwd", pin), ("#rnno", business)]:
-            page.locator(selector).fill(value)
-        page.get_by_role("link", name="1개월", exact=True).click()
-        page.get_by_role("link", name="일괄조회", exact=True).click()
+    page.on("dialog", dismiss_dialog)
+    try:
+        with inquiry_stage("IBK 조회 화면 열기 실패"):
+            page.goto(URL, wait_until="load")
+            if page.url != URL:
+                raise InquiryFailure("IBK 조회 화면 이동 감지")
+        check_dialog()
+        yield page.locator('form[name="form1"]'), check_dialog
+    finally:
+        page.remove_listener("dialog", dismiss_dialog)
+        if blocked:
+            raise InquiryFailure(blocked) from None
+
+
+def prepare_inquiry(page, credentials=None):
+    with inquiry_form(page) as (form, check_dialog):
+        for index, (selector, status) in enumerate((
+            ("#in_cus_acn", "IBK 계좌번호 입력란 확인 실패"),
+            ("#acnt_pwd", "IBK 비밀번호 입력란 확인 실패"),
+            ("#rnno", "IBK 사업자번호 입력란 확인 실패"),
+        )):
+            with inquiry_stage(status):
+                field = form.locator(selector)
+                field.wait_for(state="visible")
+                if not field.is_editable():
+                    raise InquiryFailure(status)
+                check_dialog()
+                if credentials is not None:
+                    field.fill(credentials[index])
+        with inquiry_stage("IBK 조회기간 선택 실패"):
+            form.locator(".tbl_txt3").get_by_text("1개월", exact=True).click()
+        with inquiry_stage("IBK 일괄조회 버튼 실행 실패"):
+            submit = form.locator("#btn_def").get_by_text("일괄조회", exact=True)
+            check_dialog()
+            submit.click(trial=credentials is None)
+
+
+def collect(page, account, pin, business):
+    prepare_inquiry(page, (account, pin, business))
     with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
         result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
         result.first.wait_for(timeout=90000)
