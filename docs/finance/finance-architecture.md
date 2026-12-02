@@ -233,9 +233,9 @@ IBK와 농협 등 서로 다른 형식을 처리하기 위해 다음을 지원�
 
 GeoFlow 서버의 `collect_ibk_transactions` 명령이 IBK 빠른조회 등록 계좌에서 최근 1개월 거래를 읽는다. 활성 테넌트·활성 KRW 계좌·계좌번호·귀속회사를 대조한 후 계좌 잠금을 잡고 기존 입출금대장(`fin.transactions`)에 원자적으로 기록한다. 거래 원본은 IBK이며 청구·지급 연결은 사용자가 확인한다. 재조회 시 계좌·거래일시·금액·잔액 등 은행 행과 동일 행의 출현 순번을 이용해 중복을 식별한다. 수기·엑셀과 같은 일자·금액·방향·적요가 겹치면 전체 반영을 중단한다.
 
-서버 실행 계정의 Python 환경에 Playwright와 Linux용 Chromium 및 시스템 의존성을 설치한다. Chromium 샌드박스를 사용할 수 있어야 한다. systemd 서비스·타이머 예시는 `deploy/systemd/geoflow-ibk-collector.*.example`에 있다. 운영자가 루트만 읽을 수 있는 조회정보 파일을 서버에 설정하면 systemd가 실행 시 전용 디렉터리에 제공한다. JSON 키는 `group_id`(중앙 그룹 UUID), `account_id`(테넌트 계좌 UUID), `start_date`(최초 반영일 YYYY-MM-DD), `account_number`, `pin`, `business_suffix`(사업자번호 뒤 7자리)이다. 번호 값은 문자열이다. 거래 원문이나 조회정보를 로그에 쓰지 않는다.
+계좌·카드의 **IBK 수집 설정** 또는 입출금대장의 **IBK 거래내역 가져오기**에서 같은 페이지를 연다. 조회는 finance.view, 즉시 요청은 finance.edit, 조회정보 등록·변경은 finance.edit 및 tenant_admin 권한과 HTTPS를 요구한다. 설정과 실행 상태는 지정된 테넌트의 fin.ibk_collection(0061 마이그레이션)에 저장한다. 조회정보는 그룹·회사·계좌 UUID와 함께 Fernet으로 암호화하며 응답에 포함하지 않는다. 서버가 기록한 성공시각·신규·중복 건수를 화면에 표시한다.
 
-최초에는 같은 서비스 환경에서 `manage.py collect_ibk_transactions`로 수량을 확인한다. 검증 후 `--apply`와 타이머로 매일 18시(한국시간)에 반영한다. 실행 결과와 마지막 실행은 systemd journal/timer에서 확인한다. 1개월보다 오래 중단된 기간은 별도 대사가 필요하다. 운영 서버 연결·실계좌 호환성·배포는 미검증이다.
+웹과 수집 서비스 양쪽에 GEOFLOW_IBK_GROUP_ID와 동일한 GEOFLOW_IBK_KEY(Fernet 키, 서버 비밀 설정)를 제공한다. 기존 키를 교체하면 해당 계좌 조회정보를 다시 등록해야 한다. 서버에 Playwright와 Chromium, 시스템 의존성 및 Chromium 샌드박스를 준비한다. deploy/systemd의 geoflow-ibk-collector 서비스·타이머 예시는 매분 대기 요청 또는 한국시간 18시 이후 당일 예약을 확인한다. 조회 실패 시 자동 수집을 중지하고 상태를 남긴다. 장시간 중단 뒤 1개월보다 오래된 기간은 별도 대사가 필요하다. 운영 배포·실계좌 조회는 미검증이다.
 
 현재 reader는 `python-calamine`을 사용한다.
 

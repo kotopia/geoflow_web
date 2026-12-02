@@ -1,8 +1,9 @@
 [Unit]
-Description=Daily GeoFlow IBK collection
+Description=Poll GeoFlow IBK collection requests
 
 [Timer]
-OnCalendar=*-*-* 18:00:00 Asia/Seoul
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
 Persistent=true
 Unit=geoflow-ibk-collector.service
 
