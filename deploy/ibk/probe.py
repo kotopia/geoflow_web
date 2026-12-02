@@ -47,12 +47,20 @@ with sync_playwright() as playwright:
                     print(category, error.group() if error else "request failed", flush=True)
 
             page.on("requestfailed", report_failure)
+            page.on("pageerror", lambda error: print("Page script error:", type(error).__name__,
+                    str(error).split("\n")[0][:120], flush=True))
             page.on("crash", lambda _: print("Chromium page crashed", flush=True))
             prepare_inquiry(page, agent=True)
             print("IBK agent recognized and public form ready")
         else:
             sys.exit("unknown IBK command")
     except InquiryFailure as exc:
+        if not sys.argv[1:] and not page.is_closed():
+            print("Bank inquiry document:", page.url == URL, flush=True)
+            print("Public account field:", page.locator("#in_cus_acn").count(), flush=True)
+            print("Official agent script:", page.locator('script[src*="/interezen/"]').count(), flush=True)
+            if page.url == URL:
+                print("Bank page title:", page.title()[:120], flush=True)
         if sys.argv[1:] == ["collect"]:
             # InquiryFailure contains only a predefined status in the collector.
             print(json.dumps({"status": str(exc)}))
