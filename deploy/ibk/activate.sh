@@ -18,7 +18,7 @@ as_worker=(sudo -n -H -u "$worker" env "XDG_RUNTIME_DIR=$runtime" "GEOFLOW_IBK_I
 context=$(mktemp -d)
 trap 'rm -rf -- "$context"' EXIT
 mkdir -p "$context/deploy/ibk" "$context/geoflow_ops/services"
-install -m 0644 "$repo"/deploy/ibk/{Dockerfile,probe.py} "$context/deploy/ibk/"
+install -m 0644 "$repo"/deploy/ibk/{Dockerfile,probe.py,entrypoint.sh} "$context/deploy/ibk/"
 install -m 0644 "$repo/geoflow_ops/services/ibk_collector.py" "$context/geoflow_ops/services/"
 chmod 0755 "$context" "$context/deploy" "$context/deploy/ibk" "$context/geoflow_ops" "$context/geoflow_ops/services"
 "${as_worker[@]}" podman build -f "$context/deploy/ibk/Dockerfile" -t "localhost/geoflow-ibk:$revision" "$context"

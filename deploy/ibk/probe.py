@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 
 from ibk_collector import URL, InquiryFailure, check_credentials, collect, prepare_inquiry
 
-daemon = subprocess.Popen(
-    ["/opt/interezen/ipinside/LWSDaemon"],
+manager = subprocess.Popen(
+    ["/opt/interezen/ipinside/LWSManager", "-i"],
     cwd="/opt/interezen/ipinside",
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
 )
@@ -21,7 +21,7 @@ for _ in range(50):
     except OSError:
         time.sleep(0.2)
 else:
-    sys.exit(f"IBK agent listener unavailable (process status {daemon.poll()})")
+    sys.exit(f"IBK agent listener unavailable (manager status {manager.poll()})")
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(chromium_sandbox=True)

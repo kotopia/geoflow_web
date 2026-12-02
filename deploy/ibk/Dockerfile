@@ -12,7 +12,6 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && chown -R pwuser:pwuser /home/pwuser/.pki \
     && rm -f /tmp/ipinside.deb && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir playwright==1.55.0
-COPY geoflow_ops/services/ibk_collector.py deploy/ibk/probe.py /opt/geoflow/
-USER pwuser
+COPY geoflow_ops/services/ibk_collector.py deploy/ibk/probe.py deploy/ibk/entrypoint.sh /opt/geoflow/
 WORKDIR /opt/geoflow
-ENTRYPOINT ["python","probe.py"]
+ENTRYPOINT ["sh","/opt/geoflow/entrypoint.sh"]
