@@ -68,6 +68,8 @@ class IBKCollectionTests(SimpleTestCase):
         for enabled, origin, address, allowed in (
             (True, URL, "https://127.0.0.1:21300/?t=test", True),
             (False, URL, "https://127.0.0.1:21300/?t=test", False),
+            (True, URL, "https://127.0.0.1:14440/", True),
+            (False, URL, "https://127.0.0.1:14440/", False),
             (True, URL, "https://127.0.0.1:8000/", False),
             (True, "https://www.ibk.co.kr/", "https://127.0.0.1:21300/", False),
         ):

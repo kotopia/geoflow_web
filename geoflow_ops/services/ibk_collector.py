@@ -66,9 +66,9 @@ def inquiry_form(page, *, agent=False):
         url = urlsplit(route.request.url)
         if url.scheme == "https" and url.hostname in {"kiup.ibk.co.kr", "www.ibk.co.kr"}:
             route.continue_()
-        elif (agent and url.scheme == "https" and url.netloc == "127.0.0.1:21300"
-              and url.path == "/" and route.request.method == "GET"
-              and route.request.frame.url == URL):
+        elif (agent and url.scheme == "https" and route.request.frame.url == URL
+              and ((url.netloc == "127.0.0.1:21300" and url.path == "/" and route.request.method == "GET")
+                   or (url.netloc == "127.0.0.1:14440" and route.request.method in {"GET", "POST", "OPTIONS"}))):
             route.continue_()
         else:
             route.abort()
