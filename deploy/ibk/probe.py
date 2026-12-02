@@ -1,17 +1,28 @@
 """Run a public readiness check or one IBK inquiry inside the isolated browser container."""
 import json
+import socket
 import subprocess
+import time
 import sys
 
 from playwright.sync_api import sync_playwright
 
-from ibk_collector import InquiryFailure, check_credentials, collect, prepare_inquiry
+from ibk_collector import URL, InquiryFailure, check_credentials, collect, prepare_inquiry
 
-subprocess.Popen(
+daemon = subprocess.Popen(
     ["/opt/interezen/ipinside/LWSDaemon"],
     cwd="/opt/interezen/ipinside",
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
 )
+for _ in range(50):
+    try:
+        with socket.create_connection(("127.0.0.1", 21300), timeout=0.3):
+            break
+    except OSError:
+        time.sleep(0.2)
+else:
+    sys.exit(f"IBK agent listener unavailable (process status {daemon.poll()})")
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(chromium_sandbox=True)
     try:
@@ -21,6 +32,15 @@ with sync_playwright() as playwright:
             check_credentials(*credentials)
             print(json.dumps(collect(page, *credentials, agent=True)))
         elif not sys.argv[1:]:
+            def report_response(response):
+                if response.url == URL:
+                    print(f"IBK public document HTTP {response.status}", flush=True)
+                if response.url.startswith("https://127.0.0.1:21300/"):
+                    print(f"IBK local agent HTTP {response.status}", flush=True)
+
+            page.on("response", report_response)
+            page.on("requestfailed", lambda req: print("IBK local agent request failed", flush=True)
+                    if req.url.startswith("https://127.0.0.1:21300/") else None)
             prepare_inquiry(page, agent=True)
             print("IBK agent recognized and public form ready")
         else:
