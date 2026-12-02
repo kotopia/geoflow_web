@@ -373,6 +373,10 @@ jobs:
           finance_backup="/var/backups/geoflow/finance-settlement/$candidate_sha/$policy_run_id"
           sudo -n install -d -m 0700 -o "$(id -un)" "$finance_backup"
           "$python" "$repo/manage.py" activate_finance_settlement --apply --backup-dir "$finance_backup"
+          ibk_script='scripts/ops/activate_ibk_collector.sh'
+          if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- "$ibk_script"; then
+            bash "$repo/$ibk_script" "$repo" cheonan_db
+          fi
           "$python" "$repo/manage.py" collectstatic --noinput
 
           sudo -n systemctl restart "$service"
