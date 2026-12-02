@@ -1,5 +1,6 @@
 """Run a public readiness check or one IBK inquiry inside the isolated browser container."""
 import json
+import re
 import socket
 import subprocess
 import time
@@ -39,8 +40,14 @@ with sync_playwright() as playwright:
                     print(f"IBK local agent HTTP {response.status}", flush=True)
 
             page.on("response", report_response)
-            page.on("requestfailed", lambda req: print("IBK local agent request failed", flush=True)
-                    if req.url.startswith("https://127.0.0.1:21300/") else None)
+            def report_failure(req):
+                if req.url == URL or req.url.startswith("https://127.0.0.1:21300/"):
+                    category = "bank page" if req.url == URL else "local agent"
+                    error = re.search(r"net::ERR_[A-Z_]+", req.failure or "")
+                    print(category, error.group() if error else "request failed", flush=True)
+
+            page.on("requestfailed", report_failure)
+            page.on("crash", lambda _: print("Chromium page crashed", flush=True))
             prepare_inquiry(page, agent=True)
             print("IBK agent recognized and public form ready")
         else:
