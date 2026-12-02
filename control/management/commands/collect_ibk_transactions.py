@@ -3,7 +3,7 @@ from uuid import uuid4
 from django.core.management.base import BaseCommand, CommandError
 
 from control.services.gis_admin import tenant_cursor
-from geoflow_ops.services.ibk_collector import account_owner, collect, ledger_entries, record_entries, LedgerOverlap
+from geoflow_ops.services.ibk_collector import account_owner, collect, ledger_entries, record_entries, LedgerOverlap, InquiryFailure
 from geoflow_ops.services.ibk_config import configured_group, unseal
 
 
@@ -32,12 +32,15 @@ class Command(BaseCommand):
             with tenant_cursor(group) as cur:
                 if account_owner(cur, account, credentials[0]) != org:
                     raise ValueError
-            stage = "IBK 조회 실패"
+            stage = "IBK 조회 브라우저 시작 실패"
             from playwright.sync_api import sync_playwright
             with sync_playwright() as driver:
                 browser = driver.chromium.launch(chromium_sandbox=True)
-                rows = collect(browser.new_page(service_workers="block"), *credentials)
+                page = browser.new_page(service_workers="block")
+                stage = "IBK 조회 화면 처리 실패"
+                rows = collect(page, *credentials)
                 browser.close()
+            stage = "IBK 거래일시·금액 판독 실패"
             entries = list(ledger_entries(rows, account, since))
             stage = "입출금대장 반영 실패"
             with tenant_cursor(group, write=True) as cur:
@@ -48,7 +51,9 @@ class Command(BaseCommand):
                 cur.execute("""UPDATE fin.ibk_collection SET run_id=NULL,status='완료',success_at=now(),
                             inserted=%s,duplicates=%s WHERE run_id=%s""", [new,dup,token])
         except Exception as exc:
-            if isinstance(exc, LedgerOverlap):
+            if isinstance(exc, InquiryFailure):
+                stage = str(exc)
+            elif isinstance(exc, LedgerOverlap):
                 stage = "기존 수기·엑셀 거래 중복 확인 필요"
             with tenant_cursor(group, write=True) as cur:
                 cur.execute("UPDATE fin.ibk_collection SET status=%s,daily=false,run_id=NULL WHERE run_id=%s",
