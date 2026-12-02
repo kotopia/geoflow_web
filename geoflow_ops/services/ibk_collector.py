@@ -46,7 +46,7 @@ def rejection_status(message):
 
 
 @contextmanager
-def inquiry_form(page):
+def inquiry_form(page, *, agent=False):
     blocked = None
 
     def check_dialog():
@@ -66,6 +66,10 @@ def inquiry_form(page):
         url = urlsplit(route.request.url)
         if url.scheme == "https" and url.hostname in {"kiup.ibk.co.kr", "www.ibk.co.kr"}:
             route.continue_()
+        elif (agent and url.scheme == "https" and url.netloc == "127.0.0.1:21300"
+              and url.path == "/" and route.request.method == "GET"
+              and route.request.frame.url == URL):
+            route.continue_()
         else:
             route.abort()
 
@@ -77,6 +81,10 @@ def inquiry_form(page):
             if page.url != URL:
                 raise InquiryFailure("IBK 조회 화면 이동 감지")
         check_dialog()
+        if agent:
+            with inquiry_stage("IBK 보안 프로그램 연결 확인 실패"):
+                page.wait_for_function("() => Boolean(document.querySelector('#ipinsideData')?.value)")
+            check_dialog()
         yield page.locator('form[name="form1"]'), check_dialog
     finally:
         page.remove_listener("dialog", dismiss_dialog)
@@ -84,8 +92,8 @@ def inquiry_form(page):
             raise InquiryFailure(blocked) from None
 
 
-def prepare_inquiry(page, credentials=None):
-    with inquiry_form(page) as (form, check_dialog):
+def prepare_inquiry(page, credentials=None, *, agent=False):
+    with inquiry_form(page, agent=agent) as (form, check_dialog):
         for index, (selector, status) in enumerate((
             ("#in_cus_acn", "IBK 계좌번호 입력란 확인 실패"),
             ("#acnt_pwd", "IBK 비밀번호 입력란 확인 실패"),
