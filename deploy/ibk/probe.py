@@ -6,7 +6,7 @@ import subprocess
 import time
 import sys
 
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -75,6 +75,10 @@ with sync_playwright() as playwright:
             if address.hostname == "kiup.ibk.co.kr":
                 print("Bank page path:", address.path, flush=True)
                 print("Bank page title:", page.title()[:120], flush=True)
+                if address.path == "/uib/jsp/common/install_vp.jsp":
+                    product = parse_qs(address.query).get("P_name", [""])[0].lower()
+                    if product in {"ipinsidelws", "delfino", "nprotect", "touchennxkey", "veraport"}:
+                        print("Bank requested installer:", product, flush=True)
                 # Only classify the public response, never emit its body or session data.
                 content = page.locator("body").inner_text(timeout=5000)
                 for message in ("해외", "접속이 제한", "서비스 이용", "설치", "접근이 제한", "오류"):
