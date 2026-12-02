@@ -41,10 +41,10 @@ def wait_for_nos():
     sys.exit("NOS listener unavailable on vendor ports after 45 seconds")
 
 
-nos_port = wait_for_nos()
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(chromium_sandbox=True)
+    browser = playwright.chromium.launch(headless=False, chromium_sandbox=True)
     try:
+        nos_port = wait_for_nos()
         page = browser.new_page(service_workers="block")
         if sys.argv[1:] == ["collect"]:
             credentials = json.load(sys.stdin)
