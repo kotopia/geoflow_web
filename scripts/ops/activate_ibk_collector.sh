@@ -19,11 +19,6 @@ runtime=/var/lib/geoflow-ibk
 sudo -n install -d -m 0700 -o "$worker_user" -g "$worker_group" "$runtime"
 as_worker=(sudo -n -H -u "$worker_user" env "PYTHONPATH=$runtime/packages" "PLAYWRIGHT_BROWSERS_PATH=$runtime/browsers")
 "${as_worker[@]}" "$python" -m pip install --disable-pip-version-check --upgrade --target "$runtime/packages" 'playwright==1.55.0'
-sudo -n apt-get update -qq
-sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-    libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
-    libasound2 libx11-xcb1 libxshmfence1 libglib2.0-0 libdbus-1-3 libcairo2 libpango-1.0-0
 "${as_worker[@]}" "$python" -m playwright install chromium
 "${as_worker[@]}" "$python" - <<'PY'
 from playwright.sync_api import sync_playwright
