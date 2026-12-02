@@ -1,0 +1,28 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% block title %}IBK 거래내역 수집 | Finance{% endblock %}
+{% block content %}
+<h1 class="h3">IBK 거래내역 수집</h1>
+<p><a href="{% url 'tenant:finance_ledger' %}">입출금대장 보기</a></p>
+{% for m in messages %}<p role="status">{{ m }}</p>{% endfor %}
+{% if unavailable %}<p>이 테넌트의 서버 수집 설정이 필요합니다.</p>{% else %}
+{% if state %}
+<div class="card card-body mb-3">
+<h2 class="h5">{{ state.1 }}</h2>
+<p>수집 상태 <strong>{{ state.4 }}</strong> · 자동 수집 {{ state.3|yesno:"켜짐,꺼짐" }}</p>
+{% if state.5 %}<p>마지막 성공 {{ state.5|date:"Y-m-d H:i" }} · 신규 {{ state.6 }}건 · 중복 {{ state.7 }}건</p>{% endif %}
+<div class="d-flex gap-2">{% if edit %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="run"><button class="btn btn-primary btn-sm" {% if state.4 == '요청 대기' or state.4 == '수집 중' %}disabled{% endif %}>지금 가져오기</button></form>{% endif %}
+<a class="btn btn-outline-secondary btn-sm" href="{% url 'tenant:finance_ibk' %}">상태 새로고침</a></div>
+</div>
+{% else %}<p>수집할 주거래 계좌를 등록하세요.</p>{% endif %}
+{% if admin %}
+<form method="post" class="card card-body gap-3" style="max-width:36rem">{% csrf_token %}
+<h2 class="h5">주거래 계좌 설정</h2>
+<input type="hidden" name="action" value="save">
+<label>IBK 빠른조회 등록 계좌<select class="form-select" name="account" required><option value="">선택</option>{% for id,org,bank,name in accounts %}<option value="{{ id }}" {% if state.0 == id %}selected{% endif %}>{{ org }} · {{ bank }} · {{ name }}</option>{% endfor %}</select></label>
+<label>계좌 비밀번호<input class="form-control" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" required></label>
+<label>사업자등록번호 뒤 7자리<input class="form-control" type="password" inputmode="numeric" name="business" pattern="[0-9]{7}" maxlength="7" autocomplete="off" required></label>
+<label>최초 반영일<input class="form-control" type="date" name="since" value="{{ state.2|date:'Y-m-d' }}" required></label>
+<label><input type="checkbox" name="daily" {% if state.3 %}checked{% endif %}> 매일 오후 6시 자동 수집 (한국시간)</label>
+<button class="btn btn-primary" type="submit">설정 저장</button>
+</form>{% endif %}{% endif %}
+{% endblock %}

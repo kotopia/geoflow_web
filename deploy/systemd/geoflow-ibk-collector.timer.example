@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll GeoFlow IBK collection requests
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Persistent=true
+Unit=geoflow-ibk-collector.service
+
+[Install]
+WantedBy=timers.target
