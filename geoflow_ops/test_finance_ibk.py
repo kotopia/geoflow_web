@@ -81,3 +81,16 @@ class IBKCollectionTests(SimpleTestCase):
                     page.context.route.call_args.args[1](route)
                 self.assertEqual(route.continue_.called, allowed)
                 self.assertEqual(route.abort.called, not allowed)
+
+    def test_reload_public_form_once_for_interrupted_bank_script(self):
+        from .services.ibk_collector import prepare_inquiry, URL
+        page = Mock(url=URL)
+        failed = Mock(url="https://kiup.ibk.co.kr/uib/js/common.js",
+                      resource_type="script", failure="net::ERR_NETWORK_CHANGED")
+        def interrupt_script(*args, **kwargs):
+            callbacks = dict(call.args for call in page.on.call_args_list)
+            callbacks["requestfailed"](failed)
+        page.goto.side_effect = interrupt_script
+        prepare_inquiry(page, agent=True)
+        page.reload.assert_called_once_with(wait_until="domcontentloaded")
+        page.locator.return_value.locator.return_value.fill.assert_not_called()

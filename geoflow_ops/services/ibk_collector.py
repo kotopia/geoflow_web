@@ -73,6 +73,17 @@ def inquiry_form(page, *, agent=False):
         else:
             route.abort()
 
+    script_network_changed = False
+
+    def watch_script(request):
+        nonlocal script_network_changed
+        url = urlsplit(request.url)
+        if (url.hostname == "kiup.ibk.co.kr" and request.resource_type == "script"
+                and request.failure == "net::ERR_NETWORK_CHANGED"):
+            script_network_changed = True
+
+    if agent:
+        page.on("requestfailed", watch_script)
     page.context.route("**/*", restrict)
     page.on("dialog", dismiss_dialog)
     try:
@@ -91,6 +102,10 @@ def inquiry_form(page, *, agent=False):
                     check_dialog()
                     page.goto(URL, wait_until="commit")
             page.wait_for_load_state("domcontentloaded")
+            if script_network_changed and page.url == URL:
+                check_dialog()
+                # Bank initialization depends on synchronous scripts in the public form.
+                page.reload(wait_until="domcontentloaded")
             if page.url != URL:
                 raise InquiryFailure("IBK 조회 화면 이동 감지")
         check_dialog()
@@ -100,6 +115,8 @@ def inquiry_form(page, *, agent=False):
             check_dialog()
         yield page.locator('form[name="form1"]'), check_dialog
     finally:
+        if agent:
+            page.remove_listener("requestfailed", watch_script)
         page.remove_listener("dialog", dismiss_dialog)
         if blocked:
             raise InquiryFailure(blocked) from None
