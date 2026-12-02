@@ -45,9 +45,24 @@ def rejection_status(message):
     return "IBK 응답 · 은행 오류 안내"
 
 
+# The bank client discovers its local NOS endpoint on these loopback ports.
+NOS_ENDPOINTS = frozenset(f"127.0.0.1:{port}" for port in range(14440, 14450))
+
+
 @contextmanager
-def inquiry_form(page, *, agent=False, nos_port=14440):
+def inquiry_form(page, *, agent=False):
     blocked = None
+    nos_ready = False
+
+    def is_nos_response(response):
+        address = urlsplit(response.url)
+        return (address.scheme == "https" and address.netloc in NOS_ENDPOINTS
+                and response.request.method in {"GET", "POST"} and response.ok)
+
+    def observe_nos(response):
+        nonlocal nos_ready
+        if is_nos_response(response):
+            nos_ready = True
 
     def check_dialog():
         if blocked:
@@ -68,7 +83,7 @@ def inquiry_form(page, *, agent=False, nos_port=14440):
             route.continue_()
         elif (agent and url.scheme == "https" and route.request.frame.url == URL
               and ((url.netloc == "127.0.0.1:21300" and url.path == "/" and route.request.method == "GET")
-                   or (14440 <= nos_port < 14450 and url.netloc == f"127.0.0.1:{nos_port}" and route.request.method in {"GET", "POST", "OPTIONS"})
+                   or (url.netloc in NOS_ENDPOINTS and route.request.method in {"GET", "POST", "OPTIONS"})
                    or (url.netloc == "supdate.nprotect.net"
                        and url.path == "/nprotect/nos_service/nos.service" and route.request.method == "GET"))):
             route.continue_()
@@ -86,6 +101,7 @@ def inquiry_form(page, *, agent=False, nos_port=14440):
 
     if agent:
         page.on("requestfailed", watch_script)
+        page.on("response", observe_nos)
     page.context.route("**/*", restrict)
     page.on("dialog", dismiss_dialog)
     try:
@@ -115,17 +131,26 @@ def inquiry_form(page, *, agent=False, nos_port=14440):
             with inquiry_stage("IBK 보안 프로그램 연결 확인 실패"):
                 page.wait_for_function("() => Boolean(document.querySelector('#ipinsideData')?.value)")
             check_dialog()
+            with inquiry_stage("IBK 보안 프로그램 · nProtect 연결 확인 실패"):
+                if not nos_ready:
+                    nos_ready = is_nos_response(page.wait_for_event(
+                        "response", predicate=is_nos_response, timeout=45000
+                    ))
+                if not nos_ready:
+                    raise InquiryFailure("IBK 보안 프로그램 · nProtect 연결 확인 실패")
+            check_dialog()
         yield page.locator('form[name="form1"]'), check_dialog
     finally:
         if agent:
             page.remove_listener("requestfailed", watch_script)
+            page.remove_listener("response", observe_nos)
         page.remove_listener("dialog", dismiss_dialog)
         if blocked:
             raise InquiryFailure(blocked) from None
 
 
-def prepare_inquiry(page, credentials=None, *, agent=False, nos_port=14440):
-    with inquiry_form(page, agent=agent, nos_port=nos_port) as (form, check_dialog):
+def prepare_inquiry(page, credentials=None, *, agent=False):
+    with inquiry_form(page, agent=agent) as (form, check_dialog):
         for index, (selector, status) in enumerate((
             ("#in_cus_acn", "IBK 계좌번호 입력란 확인 실패"),
             ("#acnt_pwd", "IBK 비밀번호 입력란 확인 실패"),
@@ -147,8 +172,8 @@ def prepare_inquiry(page, credentials=None, *, agent=False, nos_port=14440):
             submit.click(trial=credentials is None)
 
 
-def collect(page, account, pin, business, *, agent=False, nos_port=14440):
-    prepare_inquiry(page, (account, pin, business), agent=agent, nos_port=nos_port)
+def collect(page, account, pin, business, *, agent=False):
+    prepare_inquiry(page, (account, pin, business), agent=agent)
     with inquiry_stage("IBK 결과 계좌 또는 은행 응답 확인 시간 초과"):
         result = page.locator("#spn_cus_acn_4:visible, #n_attention2:visible")
         result.first.wait_for(timeout=90000)
