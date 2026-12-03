@@ -55,6 +55,10 @@ jobs:
           sudo systemctl daemon-reload
           sudo systemctl start nosintgdmn.service
           sudo systemctl is-active nosintgdmn.service
-          sudo systemd-run --unit=ibk-public-ipinside -p WorkingDirectory=/opt/interezen/ipinside /opt/interezen/ipinside/LWSDaemon
+          sudo sh -c 'cd /opt/interezen/ipinside && ./LWSDaemon </dev/null >/dev/null 2>&1 &'
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           export PYTHONPATH="$GITHUB_WORKSPACE/geoflow_ops/services" XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11
-          timeout -k 5 200 xvfb-run -a dbus-run-session -- python "$GITHUB_WORKSPACE/deploy/ibk/probe.py" </dev/null
+          timeout -k 5 200 xvfb-run -a sh -c 'dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE && exec python "$GITHUB_WORKSPACE/deploy/ibk/probe.py"' </dev/null
