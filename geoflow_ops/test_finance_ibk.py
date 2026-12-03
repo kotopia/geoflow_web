@@ -63,11 +63,22 @@ class IBKCollectionTests(SimpleTestCase):
             prepare_inquiry(page, ("account", "pin", "business"), agent=True)
         page.locator.assert_not_called()
 
+    def test_nos_must_respond_before_credentials(self):
+        from .services.ibk_collector import InquiryFailure, prepare_inquiry, URL
+        page = Mock(url=URL)
+        page.wait_for_event.side_effect = TimeoutError
+        with self.assertRaisesMessage(InquiryFailure, "nProtect 연결 확인 실패"):
+            prepare_inquiry(page, ("account", "pin", "business"), agent=True)
+        page.goto.assert_called_once()
+        page.locator.assert_not_called()
+
     def test_local_agent_route_is_scoped_to_inquiry_and_container(self):
         from .services.ibk_collector import inquiry_form, URL
         for enabled, origin, address, allowed in (
             (True, URL, "https://127.0.0.1:21300/?t=test", True),
             (False, URL, "https://127.0.0.1:21300/?t=test", False),
+            (True, URL, "https://127.0.0.1:14440/", True),
+            (False, URL, "https://127.0.0.1:14440/", False),
             (True, URL, "https://127.0.0.1:8000/", False),
             (True, "https://www.ibk.co.kr/", "https://127.0.0.1:21300/", False),
         ):
@@ -77,7 +88,29 @@ class IBKCollectionTests(SimpleTestCase):
                 route.request.url = address
                 route.request.frame.url = origin
                 route.request.method = "GET"
+                def ready_response(*args, **kwargs):
+                    response = Mock(url="https://127.0.0.1:14441/", ok=True)
+                    response.request.method = "POST"
+                    self.assertTrue(kwargs["predicate"](response))
+                    return response
+                page.wait_for_event.side_effect = ready_response
                 with inquiry_form(page, agent=enabled):
                     page.context.route.call_args.args[1](route)
                 self.assertEqual(route.continue_.called, allowed)
                 self.assertEqual(route.abort.called, not allowed)
+
+    def test_reload_public_form_once_for_interrupted_bank_script(self):
+        from .services.ibk_collector import prepare_inquiry, URL
+        page = Mock(url=URL)
+        failed = Mock(url="https://kiup.ibk.co.kr/uib/js/common.js",
+                      resource_type="script", failure="net::ERR_NETWORK_CHANGED")
+        def interrupt_script(*args, **kwargs):
+            callbacks = dict(call.args for call in page.on.call_args_list)
+            callbacks["requestfailed"](failed)
+            response = Mock(url="https://127.0.0.1:14440/", ok=True)
+            response.request.method = "POST"
+            callbacks["response"](response)
+        page.goto.side_effect = interrupt_script
+        prepare_inquiry(page, agent=True)
+        page.reload.assert_called_once_with(wait_until="domcontentloaded")
+        page.locator.return_value.locator.return_value.fill.assert_not_called()

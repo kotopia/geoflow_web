@@ -45,9 +45,24 @@ def rejection_status(message):
     return "IBK 응답 · 은행 오류 안내"
 
 
+# The bank client discovers its local NOS endpoint on these loopback ports.
+NOS_ENDPOINTS = frozenset(f"127.0.0.1:{port}" for port in range(14440, 14450))
+
+
 @contextmanager
 def inquiry_form(page, *, agent=False):
     blocked = None
+    nos_ready = False
+
+    def is_nos_response(response):
+        address = urlsplit(response.url)
+        return (address.scheme == "https" and address.netloc in NOS_ENDPOINTS
+                and response.request.method in {"GET", "POST"} and response.ok)
+
+    def observe_nos(response):
+        nonlocal nos_ready
+        if is_nos_response(response):
+            nos_ready = True
 
     def check_dialog():
         if blocked:
@@ -66,13 +81,27 @@ def inquiry_form(page, *, agent=False):
         url = urlsplit(route.request.url)
         if url.scheme == "https" and url.hostname in {"kiup.ibk.co.kr", "www.ibk.co.kr"}:
             route.continue_()
-        elif (agent and url.scheme == "https" and url.netloc == "127.0.0.1:21300"
-              and url.path == "/" and route.request.method == "GET"
-              and route.request.frame.url == URL):
+        elif (agent and url.scheme == "https" and route.request.frame.url == URL
+              and ((url.netloc == "127.0.0.1:21300" and url.path == "/" and route.request.method == "GET")
+                   or (url.netloc in NOS_ENDPOINTS and route.request.method in {"GET", "POST", "OPTIONS"})
+                   or (url.netloc == "supdate.nprotect.net"
+                       and url.path == "/nprotect/nos_service/nos.service" and route.request.method == "GET"))):
             route.continue_()
         else:
             route.abort()
 
+    script_network_changed = False
+
+    def watch_script(request):
+        nonlocal script_network_changed
+        url = urlsplit(request.url)
+        if (url.hostname == "kiup.ibk.co.kr" and request.resource_type == "script"
+                and request.failure == "net::ERR_NETWORK_CHANGED"):
+            script_network_changed = True
+
+    if agent:
+        page.on("requestfailed", watch_script)
+        page.on("response", observe_nos)
     page.context.route("**/*", restrict)
     page.on("dialog", dismiss_dialog)
     try:
@@ -91,6 +120,10 @@ def inquiry_form(page, *, agent=False):
                     check_dialog()
                     page.goto(URL, wait_until="commit")
             page.wait_for_load_state("domcontentloaded")
+            if script_network_changed and page.url == URL:
+                check_dialog()
+                # Bank initialization depends on synchronous scripts in the public form.
+                page.reload(wait_until="domcontentloaded")
             if page.url != URL:
                 raise InquiryFailure("IBK 조회 화면 이동 감지")
         check_dialog()
@@ -98,8 +131,19 @@ def inquiry_form(page, *, agent=False):
             with inquiry_stage("IBK 보안 프로그램 연결 확인 실패"):
                 page.wait_for_function("() => Boolean(document.querySelector('#ipinsideData')?.value)")
             check_dialog()
+            with inquiry_stage("IBK 보안 프로그램 · nProtect 연결 확인 실패"):
+                if not nos_ready:
+                    nos_ready = is_nos_response(page.wait_for_event(
+                        "response", predicate=is_nos_response, timeout=45000
+                    ))
+                if not nos_ready:
+                    raise InquiryFailure("IBK 보안 프로그램 · nProtect 연결 확인 실패")
+            check_dialog()
         yield page.locator('form[name="form1"]'), check_dialog
     finally:
+        if agent:
+            page.remove_listener("requestfailed", watch_script)
+            page.remove_listener("response", observe_nos)
         page.remove_listener("dialog", dismiss_dialog)
         if blocked:
             raise InquiryFailure(blocked) from None
