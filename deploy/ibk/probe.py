@@ -13,6 +13,16 @@ from playwright.sync_api import sync_playwright
 
 from ibk_collector import URL, InquiryFailure, check_credentials, collect, prepare_inquiry
 
+# Run normal desktop autostart entries in the same private session as Chromium.
+desktop = subprocess.Popen(["xfce4-session"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+ready = subprocess.run(["gdbus", "wait", "--session", "--timeout", "20", "org.xfce.SessionManager"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+if ready.returncode or desktop.poll() is not None:
+    sys.exit("IBK desktop session unavailable")
+if not sys.argv[1:]:
+    print("XFCE user session ready", flush=True)
+
 manager = subprocess.Popen(
     ["/opt/interezen/ipinside/LWSManager", "-i"],
     cwd="/opt/interezen/ipinside",

@@ -30,6 +30,8 @@ fi
 cd /opt/interezen/ipinside
 # The package starts this service at boot and LWSManager in the browser user's session.
 ./LWSDaemon </dev/null >/dev/null 2>&1 &
+install -d -m 0700 -o pwuser -g pwuser /run/ibk-desktop
+export XDG_RUNTIME_DIR=/run/ibk-desktop XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11
 export HOME=/home/pwuser USER=pwuser LOGNAME=pwuser
 if [ "$#" -eq 0 ]; then echo "IBK starting browser session" >&2; fi
 exec timeout -k 3 225 setpriv --reuid=pwuser --regid=pwuser --init-groups dbus-run-session -- python /opt/geoflow/probe.py "$@"
