@@ -40,7 +40,7 @@
 </form>{% if import_type == 'transaction' and preview %}</details>{% endif %}{% endif %}
 
 {% if preview %}{% if import_type != 'transaction' %}<hr><div class="mb-2"><strong>{{ preview.file_name }}</strong> · 헤더 {{ preview.header_row }}행 · 인식 필드 {{ preview.matched_fields|join:', ' }}</div>{% endif %}
-<datalist id="finance-contract-list">{% for c in contracts %}<option value="{{ c.code }} · {{ c.name }}" data-id="{{ c.id }}" data-client-id="{{ c.client_id }}" data-client-name="{{ c.client_name|escape }}"></option>{% endfor %}</datalist>
+<datalist id="finance-contract-list">{% if preview.import_type == 'transaction' %}<option value="사무실 공통" data-id="office"></option>{% endif %}{% for c in contracts %}<option value="{{ c.code }} · {{ c.name }}" data-id="{{ c.id }}" data-client-id="{{ c.client_id }}" data-client-name="{{ c.client_name|escape }}"></option>{% endfor %}</datalist>
 <datalist id="finance-partner-list">{% for p in partners %}<option value="{{ p.name }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
 <form method="post" id="preview-form">{% csrf_token %}<input type="hidden" name="action" value="commit"><input type="hidden" name="modal" value="1"><input type="hidden" name="import_type" value="{{ preview.import_type }}">
 {% if preview.import_type == 'transaction' %}
@@ -50,12 +50,15 @@
 <button type="button" data-filter="out" aria-pressed="false">출금</button>
 </div>
 {% else %}{% include 'geoflow_ops/finance/_import_batch.html' %}{% endif %}
-<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}<th>계약</th><th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
+<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
 {% for r in preview.rows %}<tr class="{% if r.status == 'duplicate' %}table-warning{% elif r.status == 'error' %}table-danger{% elif r.status == 'warning' %}table-info{% endif %}" data-row-index="{{ r.index }}" data-direction="{{ r.display.direction }}" data-amount="{{ r.display.amount }}"><td>{% if r.selectable %}<input type="checkbox" class="form-check-input row-check" name="selected" value="{{ r.index }}" {% if r.default_selected %}checked{% endif %}>{% endif %}</td>{% if preview.import_type == 'transaction' %}
 <td class="date" title="엑셀 {{ r.row_no }}행">{{ r.display.date }}</td><td>{{ r.display.description }}</td>
 <td class="money deposit">{% if r.display.direction == 'in' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 <td class="money">{% if r.display.direction == 'out' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
-{% else %}<td>{{ r.row_no }}</td><td>{{ r.status_label }}</td><td>{{ r.display.date|default:'-' }}</td>{% endif %}<td><input type="text" class="form-control form-control-sm row-contract-label row-map-input" list="finance-contract-list" value="{% if r.payload.contract_id %}{{ r.display.contract|default:'' }}{% endif %}" placeholder="계약 검색"><input type="hidden" class="row-contract-id" name="row_contract_{{ r.index }}" value="{{ r.payload.contract_id }}"></td><td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}"></td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
+{% else %}<td>{{ r.row_no }}</td><td>{{ r.status_label }}</td><td>{{ r.display.date|default:'-' }}</td>{% endif %}<td><input type="text" class="form-control form-control-sm row-contract-label row-map-input" list="finance-contract-list" value="{% if r.payload.contract_id %}{{ r.display.contract|default:'' }}{% endif %}" placeholder="계약 검색"><input type="hidden" class="row-contract-id" name="row_contract_{{ r.index }}" value="{{ r.payload.contract_id }}"></td>
+{% if preview.import_type == 'transaction' %}<td><select aria-label="분류" class="form-select form-select-sm row-category" name="row_category_{{ r.index }}">
+<option value="">미분류</option>{% for v in categories %}<option value="{{ v.code }}" {% if r.payload.category_code == v.code %}selected{% endif %}>{{ v.name }}</option>{% endfor %}</select></td>{% endif %}
+<td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}"></td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
 {% if r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
@@ -68,8 +71,8 @@ function optionMaps(listId){var byLabel={},byId={};document.querySelectorAll('#'
 var contracts=optionMaps('finance-contract-list'),partners=optionMaps('finance-partner-list');
 function selectedRows(){return Array.from(document.querySelectorAll('.row-check:checked')).map(function(c){return c.closest('tr');}).filter(Boolean);}
 function setPartner(row,id){var hidden=row.querySelector('.row-partner-id'),label=row.querySelector('.row-partner-label'),item=partners.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';}
-function setContract(row,id){var hidden=row.querySelector('.row-contract-id'),label=row.querySelector('.row-contract-label'),item=contracts.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';if(item&&item.clientId)setPartner(row,item.clientId);}
-function syncContract(row){var label=row.querySelector('.row-contract-label'),hidden=row.querySelector('.row-contract-id'),item=label?contracts.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';if(item&&item.clientId)setPartner(row,item.clientId);}
+function setContract(row,id){var hidden=row.querySelector('.row-contract-id'),label=row.querySelector('.row-contract-label'),item=contracts.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
+function syncContract(row){var label=row.querySelector('.row-contract-label'),hidden=row.querySelector('.row-contract-id'),item=label?contracts.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
 function syncPartner(row){var label=row.querySelector('.row-partner-label'),hidden=row.querySelector('.row-partner-id'),item=label?partners.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';}
 document.querySelectorAll('.row-contract-label').forEach(function(el){el.addEventListener('change',function(){syncContract(el.closest('tr'));});el.addEventListener('blur',function(){syncContract(el.closest('tr'));});});
 document.querySelectorAll('.row-partner-label').forEach(function(el){el.addEventListener('change',function(){syncPartner(el.closest('tr'));});el.addEventListener('blur',function(){syncPartner(el.closest('tr'));});});
@@ -117,9 +120,14 @@ if (document.body.classList.contains('reviewing')) {
       const id = row.querySelector('.row-' + kind + '-id').value;
       const item = (kind === 'contract' ? contracts : partners).byId[id];
       if (item) input.value = item.label;
-      input.placeholder = '지정';
+      input.placeholder = kind === 'contract' ? '귀속 선택' : (input.dataset.sourceName || '선택');
       input.setAttribute('aria-label', kind === 'contract' ? '계약 지정' : '거래처 지정');
     }
+  });
+  const batchCategory = document.getElementById('apply-category');
+  batchCategory.addEventListener('click', () => {
+    const category = document.getElementById('batch-category').value;
+    selectedRows().forEach(row => { row.querySelector('.row-category').value = category; });
   });
   refresh();
 }
