@@ -8,9 +8,8 @@
     <div class="text-muted">우리회사 귀속조직 · 계약 · 거래처를 연결한 Finance 관리</div>
   </div>
   <div class="d-flex gap-2">
-    {% if finance_section == 'ledger' %}<a class="btn btn-outline-primary btn-sm" href="{% url 'tenant:finance_ibk' %}">IBK 거래내역 가져오기</a>{% endif %}
     {% if finance_section == 'invoices' or finance_section == 'ledger' %}
-      <button class="btn btn-outline-primary btn-sm" type="button" data-fin-import-open data-import-type="{% if finance_section == 'invoices' %}invoice{% else %}transaction{% endif %}" data-bs-toggle="modal" data-bs-target="#financeImportModal">Excel 가져오기</button>
+      <button class="btn btn-outline-primary btn-sm" type="button" data-fin-import-open data-import-type="{% if finance_section == 'invoices' %}invoice{% else %}transaction{% endif %}" data-bs-toggle="modal" data-bs-target="#financeImportModal">{% if finance_section == 'ledger' %}엑셀 가져오기{% else %}Excel 가져오기{% endif %}</button>
     {% endif %}
     {% if finance_section == 'claims' and can_write %}<a class="btn btn-primary btn-sm" href="{% url 'tenant:finance_claim_create' %}">청구 등록</a>{% endif %}
     {% if finance_section == 'invoices' and can_write %}<button class="btn btn-primary btn-sm" data-fin-create data-target="#invoiceModal">세금계산서 등록</button>{% endif %}

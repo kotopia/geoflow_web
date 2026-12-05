@@ -6,10 +6,7 @@ on:
       - release/stabilized-deploy
     paths:
       - .github/workflows/phase4-workboard-production-deploy.yml
-      - deploy/ibk/**
-      - geoflow_ops/services/ibk_collector.py
-      - control/management/commands/collect_ibk_transactions.py
-      - scripts/ops/activate_ibk_collector.sh
+      - geoflow_ops/templates/geoflow_ops/finance/finance_import_popup_v2.html
       - scripts/ops/prepare_private_pg_client.sh
       - control/management/commands/activate_saved_filters.py
       - control/management/commands/activate_company_overview.py
@@ -286,6 +283,25 @@ jobs:
             finance_activation_file=''
           fi
 
+          # Retire installed collectors on hosts upgrading from the IBK integration.
+          unit_dir=/etc/systemd/system
+          if sudo -n test -f "$unit_dir/geoflow-ibk-collector.timer"; then
+            sudo -n systemctl disable --now geoflow-ibk-collector.timer
+          fi
+          if sudo -n test -f "$unit_dir/geoflow-ibk-collector.service"; then
+            sudo -n systemctl stop geoflow-ibk-collector.service
+          fi
+          if sudo -n test -f "$unit_dir/$service.d/ibk.conf"; then
+            sudo -n rm -f "$unit_dir/$service.d/ibk.conf"
+          fi
+          sudo -n rm -f "$unit_dir/geoflow-ibk-collector.timer" "$unit_dir/geoflow-ibk-collector.service" \
+            "$unit_dir/geoflow-ibk-collector.service.d/30-ibk-container.conf"
+          sudo -n systemctl daemon-reload
+          for unit in geoflow-ibk-collector.timer geoflow-ibk-collector.service; do
+            state="$(systemctl is-active "$unit")" || :
+            case "$state" in inactive|unknown) ;; *) fail 'retired_ibk_unit_still_active' ;; esac
+          done
+
           rollback_needed=1
 
           git -C "$repo" checkout -B "$expected_branch" "$candidate_sha"
@@ -377,13 +393,6 @@ jobs:
           finance_backup="/var/backups/geoflow/finance-settlement/$candidate_sha/$policy_run_id"
           sudo -n install -d -m 0700 -o "$(id -un)" "$finance_backup"
           "$python" "$repo/manage.py" activate_finance_settlement --apply --backup-dir "$finance_backup"
-          ibk_script='scripts/ops/activate_ibk_collector.sh'
-          if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- "$ibk_script"; then
-            bash "$repo/$ibk_script" "$repo" cheonan_db
-          fi
-          if ! git -C "$repo" diff --quiet "$previous_sha" "$candidate_sha" -- deploy/ibk geoflow_ops/services/ibk_collector.py; then
-            bash "$repo/deploy/ibk/activate.sh" "$repo"
-          fi
           "$python" "$repo/manage.py" collectstatic --noinput
 
           sudo -n systemctl restart "$service"
