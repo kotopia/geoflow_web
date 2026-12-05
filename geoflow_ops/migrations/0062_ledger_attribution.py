@@ -2,7 +2,7 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-    dependencies = [("webgisapp", "0061_ibk_collection")]
+    dependencies = [("webgisapp", "0059_finance_settlement")]
     operations = [migrations.RunSQL("""
         ALTER TABLE fin.transactions ADD COLUMN office_common boolean NOT NULL DEFAULT false,
             ADD CONSTRAINT transaction_office_without_contract CHECK (NOT office_common OR contract_id IS NULL);
