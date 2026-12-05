@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, time
 from decimal import Decimal
 
 from django.contrib import messages
@@ -148,8 +149,9 @@ def _transaction_preview(alias, ws, mapping, header_row):
 
         warnings = []
         errors = []
+        raw_date = _cell(row, mapping, "transaction_date")
         try:
-            tx_date = _date(_cell(row, mapping, "transaction_date"))
+            tx_date = _date(raw_date)
         except ValueError as exc:
             tx_date = None
             errors.append(str(exc))
@@ -234,6 +236,17 @@ def _transaction_preview(alias, ws, mapping, header_row):
         ])
         duplicate = _existing_transaction(alias, payload) if not errors else None
         status_key = "error" if errors else ("duplicate" if duplicate else ("warning" if warnings else "new"))
+        display_date = payload["transaction_date"]
+        if isinstance(raw_date, datetime):
+            display_date = raw_date.strftime("%Y-%m-%d %H:%M")
+        elif tx_date and isinstance(raw_date, str) and " " in raw_date.strip():
+            try:
+                clock = time.fromisoformat(raw_date.strip().split(" ", 1)[1])
+            except ValueError:
+                pass
+            else:
+                display_date += clock.strftime(" %H:%M")
+        direction = {incoming_code: "in", outgoing_code: "out"}.get(tx_type, "")
         rows.append({
             "index": len(rows),
             "row_no": row_no,
@@ -243,7 +256,8 @@ def _transaction_preview(alias, ws, mapping, header_row):
             "duplicate": duplicate,
             "payload": payload,
             "display": {
-                "date": payload["transaction_date"],
+                "date": display_date,
+                "direction": direction,
                 "partner": partner_name or "-",
                 "contract": str(_cell(row, mapping, "contract") or "-"),
                 "description": description or "-",
