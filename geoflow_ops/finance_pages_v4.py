@@ -78,6 +78,16 @@ def finance_section(request, section="claims"):
     if selected_org:
         accounts = [a for a in accounts if str(a.get("org_unit_id") or "") == selected_org]
         cards = [c for c in cards if str(c.get("org_unit_id") or "") == selected_org]
+    ledger = {}
+    if section == "ledger":
+        from .services.ledger_reporting import annual_ledger, category_rules
+        rules = category_rules(alias)
+        transactions, ledger = annual_ledger(
+            transactions, rules, request.GET.get("year"), request.GET.get("attribution", ""),
+            v2.legacy._semantic_code(alias, "finance.value.transaction_type.in", "in"),
+            v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
+        )
+        ledger["rules"] = rules
     listing = {"claims":claims, "payments":payments, "ledger":transactions, "invoices":invoices}
     size = 30 if request.GET.get("size") == "30" else 15
     page = Paginator(listing[section], size).get_page(request.GET.get("page"))
@@ -86,6 +96,7 @@ def finance_section(request, section="claims"):
     query.pop("page", None)
     return render(request, "geoflow_ops/finance/finance_section.html", {
         "finance_section": section,
+        "ledger": ledger,
         "outstanding": outstanding,
         "progress_code": v2.legacy._semantic_code(alias, "finance.value.claim_type.progress", "progress") if section == "claims" else None,
         "org_units": org_units,

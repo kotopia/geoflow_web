@@ -22,6 +22,7 @@ from .finance_import_views_v3 import (
     _transaction_preview,
 )
 from .finance_import_views_v4 import _choices
+from .views_finance import _setting_options
 from .services.entity_access import require_tenant_context
 from .services.finance_access import can_edit_finance, can_view_finance
 
@@ -53,7 +54,7 @@ def _apply_global_context(rows, import_type, org_id, account_id, contracts, acco
         contract = contract_map.get(str(payload.get("contract_id") or ""))
         contract_org = (contract or {}).get("org_unit_id") or ""
         payload["my_org_unit_id"] = contract_org or account_org or org_id or ""
-        if contract and not payload.get("partner_id") and contract.get("client_id"):
+        if import_type == "invoice" and contract and not payload.get("partner_id") and contract.get("client_id"):
             payload["partner_id"] = contract["client_id"]
             row.get("display", {})["partner"] = contract.get("client_name") or row.get("display", {}).get("partner")
         if contract and row.get("display") is not None:
@@ -96,6 +97,7 @@ def _commit_preview(alias, preview, selected, request):
     import_type = preview.get("import_type") or "invoice"
     global_org = str(preview.get("global_org_id") or "")
     global_account = str(preview.get("global_account_id") or "")
+    categories = {v["code"] for v in _setting_options(alias, "finance.transaction_category")} if import_type == "transaction" else set()
 
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:
@@ -106,6 +108,19 @@ def _commit_preview(alias, preview, selected, request):
                 payload = dict(row.get("payload") or {})
                 posted_contract = str(request.POST.get(f"row_contract_{idx}") or "").strip()
                 posted_partner = str(request.POST.get(f"row_partner_{idx}") or "").strip()
+                office = False
+                if import_type == "transaction":
+                    target = request.POST.get(f"row_contract_{idx}", payload.get("contract_id") or "")
+                    office = target == "office"
+                    posted_contract = "" if office else target
+                    payload["contract_id"] = posted_contract
+                    posted_partner = request.POST.get(f"row_partner_{idx}", payload.get("partner_id") or "")
+                    payload["partner_id"] = posted_partner
+                    category = request.POST.get(f"row_category_{idx}", payload.get("category_code") or "")
+                    if (category and category not in categories) or (posted_contract and not _uuid(posted_contract)) or (posted_partner and not _uuid(posted_partner)):
+                        skipped += 1
+                        continue
+                    payload["category_code"] = category
                 contract = _lookup_contract(alias, posted_contract) if posted_contract else _lookup_contract(alias, payload.get("contract_id"))
                 if posted_contract and not contract:
                     skipped += 1
@@ -115,14 +130,16 @@ def _commit_preview(alias, preview, selected, request):
                     continue
 
                 contract_id = contract["id"] if contract else ""
-                partner_id = posted_partner or str(payload.get("partner_id") or "") or ((contract or {}).get("client_id") or "")
+                partner_id = posted_partner or str(payload.get("partner_id") or "") or ((contract or {}).get("client_id") if import_type == "invoice" else "") or ""
                 account_id = str(payload.get("account_id") or global_account or "")
                 contract_org = (contract or {}).get("org_unit_id") or ""
                 account_org = _lookup_account_org(alias, account_id)
                 if contract_org and account_org and contract_org != account_org:
                     skipped += 1
                     continue
-                org_id = contract_org or account_org or str(payload.get("my_org_unit_id") or "") or global_org
+                org_id = contract_org or account_org or global_org
+                if not org_id and import_type == "invoice":
+                    org_id = str(payload.get("my_org_unit_id") or "")
                 if not org_id:
                     skipped += 1
                     continue
@@ -156,15 +173,15 @@ def _commit_preview(alias, preview, selected, request):
                         """
                         INSERT INTO fin.transactions(
                             transaction_date,transaction_type,amount,partner_id,account_id,description,contract_id,project_id,my_org_unit_id,
-                            category_code,evidence_type,memo,created_by,source_type,source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id
+                            office_common,category_code,evidence_type,memo,created_by,source_type,source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id
                         ) VALUES(
                             %s::date,%s,%s,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,''),NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,
-                            NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid
+                            %s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid
                         )
                         """,
                         [payload.get("transaction_date", ""), payload.get("transaction_type", ""), payload.get("amount", "0"),
                          payload.get("partner_id", ""), payload.get("account_id", ""), payload.get("description", ""), payload.get("contract_id", ""),
-                         payload.get("project_id", ""), payload.get("my_org_unit_id", ""), payload.get("category_code", ""),
+                         payload.get("project_id", ""), payload.get("my_org_unit_id", ""), office, payload.get("category_code", ""),
                          payload.get("evidence_type", ""), payload.get("memo", ""), _actor(request), payload.get("source_partner_name", ""),
                          payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id],
                     )
@@ -180,6 +197,8 @@ def _render(request, alias, **ctx):
     ctx.setdefault("header_row", "")
     ctx.setdefault("default_org_unit_id", "")
     ctx.setdefault("default_account_id", "")
+    if ctx.get("preview") and ctx["import_type"] == "transaction":
+        ctx["categories"] = _setting_options(alias, "finance.transaction_category")
     ctx.update({"org_units": org_units, "contracts": contracts, "partners": partners, "accounts": accounts})
     return render(request, "geoflow_ops/finance/finance_import_popup_v2.html", ctx)
 

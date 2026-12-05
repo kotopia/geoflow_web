@@ -73,7 +73,7 @@ def _linked_org_id(alias, table, record_id, org_column):
     return row[0] if row and row[0] else None
 
 
-def _apply_contract_defaults(alias, request):
+def _apply_contract_defaults(alias, request, *, suggest_partner=True):
     contract_id = str(request.POST.get("contract_id") or "").strip()
     if not contract_id:
         return
@@ -83,7 +83,7 @@ def _apply_contract_defaults(alias, request):
     if not row:
         return
     post = request.POST.copy()
-    if not str(post.get("partner_id") or "").strip() and row[0]:
+    if suggest_partner and not str(post.get("partner_id") or "").strip() and row[0]:
         post["partner_id"] = row[0]
     if not str(post.get("my_org_unit_id") or "").strip() and row[1]:
         post["my_org_unit_id"] = row[1]
@@ -229,7 +229,15 @@ def payment_request_save(request):
 @require_POST
 def transaction_save(request):
     alias = _require_write(request)
-    _apply_contract_defaults(alias, request)
+    if "attribution" in request.POST:
+        post = request.POST.copy()
+        value = post["attribution"]
+        if value not in ("", "office") and not finance_pages_v2._uuid(value):
+            return HttpResponseBadRequest("귀속 계약을 확인하세요.")
+        post["contract_id"] = "" if value == "office" else value
+        post["office_common"] = "1" if value == "office" else "0"
+        request._post = post
+    _apply_contract_defaults(alias, request, suggest_partner=False)
     for field_ref, post_name in (
         ("finance.transaction_type", "transaction_type"),
         ("finance.transaction_category", "category_code"),
@@ -333,4 +341,26 @@ def classify_transactions(request):
             return HttpResponseBadRequest("거래가 변경되었습니다. 목록을 다시 확인하세요.")
         cur.execute("UPDATE fin.transactions SET category_code=%s,updated_at=now() WHERE id=ANY(%s::uuid[])",
                     [category,list(map(str,selected))])
+    return redirect("tenant:finance_ledger")
+
+
+@login_required
+@require_POST
+def category_reporting_save(request):
+    from django.shortcuts import redirect
+    from .services.ledger_reporting import category_rules
+
+    alias = _require_tenant_admin(request)
+    category = request.POST.get("category")
+    treatment = request.POST.get("treatment")
+    if treatment not in ("income", "expense", "exclude", "") or not any(
+        rule["id"] == category for rule in category_rules(alias)
+    ):
+        return HttpResponseBadRequest("분류와 집계 기준을 확인하세요.")
+    with connections[alias].cursor() as cur:
+        if treatment:
+            cur.execute("""INSERT INTO fin.category_reporting(category_id,treatment) VALUES(%s,%s)
+                ON CONFLICT(category_id) DO UPDATE SET treatment=EXCLUDED.treatment""", [category, treatment])
+        else:
+            cur.execute("DELETE FROM fin.category_reporting WHERE category_id=%s", [category])
     return redirect("tenant:finance_ledger")

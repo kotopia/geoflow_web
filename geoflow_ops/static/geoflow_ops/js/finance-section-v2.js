@@ -18,16 +18,19 @@
     var org=form.querySelector(".js-fin-org"),partner=form.querySelector(".js-fin-partner"),hint=form.querySelector(".js-fin-client-hint");
     var orgId=String((meta&&meta.org_unit_id)||""),clientId=String((meta&&meta.client_id)||"");
     if(orgId)setSelect(org,orgId);
-    if(clientId)setSelect(partner,clientId);
+    if(clientId && form.dataset.finPartnerPolicy !== "transaction")setSelect(partner,clientId);
     if(hint){
-      if(clientId)hint.textContent="계약 발주처: "+String((meta&&meta.client_name)||"선택됨")+" · 필요하면 다른 거래처로 변경할 수 있습니다.";
+      if(clientId)hint.textContent="계약 발주처: "+String((meta&&meta.client_name)||"선택됨")+(form.dataset.finPartnerPolicy === "transaction" ? " · 실제 거래처를 선택하세요." : " · 필요하면 다른 거래처로 변경할 수 있습니다.");
       else hint.textContent="이 계약에 등록된 발주처가 없습니다.";
     }
   }
   async function applyContract(form){
     if(form.dataset.finHydrating==="1")return;
     var c=form.querySelector(".js-fin-contract");
-    if(!c||!c.value)return;
+    if(!c||!c.value||c.value==="office"){
+      var hint=form.querySelector(".js-fin-client-hint");if(hint)hint.textContent="";
+      return;
+    }
     var o=selectedOption(c);
     var fallback={client_id:o?o.dataset.clientId||"":"",org_unit_id:o?o.dataset.orgUnitId||"":"",client_name:""};
     applyContractMeta(form,fallback);
@@ -44,7 +47,7 @@
   var maps={
     invoice:{record_id:"id",written_date:"writtenDate",issued_date:"issuedDate",invoice_type:"type",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",claim_id:"claimId",payment_request_id:"paymentId",approval_no:"approvalNo",supply_amount:"supply",vat_amount:"vat",total_amount:"total",status:"status",memo:"memo"},
     payment:{record_id:"id",request_date:"date",due_date:"dueDate",title:"titleValue",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",amount:"amount",category_code:"category",status:"status",memo:"memo"},
-    transaction:{record_id:"id",transaction_date:"date",transaction_type:"type",amount:"amount",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",account_id:"accountId",description:"description",claim_id:"claimId",payment_request_id:"paymentId",category_code:"category",evidence_type:"evidence",memo:"memo"}
+    transaction:{record_id:"id",transaction_date:"date",transaction_type:"type",amount:"amount",attribution:"attribution",partner_id:"partnerId",my_org_unit_id:"orgUnitId",account_id:"accountId",description:"description",claim_id:"claimId",payment_request_id:"paymentId",category_code:"category",evidence_type:"evidence",memo:"memo"}
   };
   function setField(form,name,val){var el=form.elements[name];if(!el)return;if(el.tagName==="SELECT")setSelect(el,val);else if(moneyInput(el))el.value=fmt(val||0);else el.value=val==null?"":val;}
   function resetForm(form){form.querySelectorAll(".js-fin-contract,.js-fin-partner").forEach(destroyChoice);form.reset();if(form.elements.record_id)form.elements.record_id.value="";form.querySelectorAll("input").forEach(function(el){if(moneyInput(el))el.value=fmt(0);});form.querySelectorAll("[data-fin-attachment-panel]").forEach(function(panel){panel.classList.add("d-none");panel.dataset.recordId="";});}

@@ -236,7 +236,7 @@ def _rows(alias, section=None):
                        COALESCE(p.name,t.source_partner_name,''),t.account_id::text,COALESCE(a.bank_name||' '||a.account_name,''),
                        COALESCE(t.description,''),t.contract_id::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(o.name,''),
                        t.claim_id::text,t.payment_request_id::text,COALESCE(t.category_code,''),COALESCE(t.evidence_type,''),
-                       COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text
+                       COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,t.office_common
                   FROM fin.transactions t
                   LEFT JOIN ctr.partners p ON p.id=t.partner_id
                   LEFT JOIN fin.accounts a ON a.id=t.account_id
@@ -251,7 +251,7 @@ def _rows(alias, section=None):
                 {"id": r[0], "date": r[1], "type": r[2], "amount": r[3], "partner_id": r[4] or "", "partner": r[5],
                  "account_id": r[6] or "", "account": r[7], "description": r[8], "contract_id": r[9] or "", "contract": r[10],
                  "org_unit_id": r[11] or "", "org_unit": r[12], "claim_id": r[13] or "", "payment_request_id": r[14] or "",
-                 "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or ""}
+                 "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "office_common": r[20]}
                 for r in cur.fetchall()
             ]
     return claims, invoices, payments, transactions
@@ -412,9 +412,7 @@ def transaction_save(request):
     alias = require_tenant_context(request)
     record_id = _uuid(request.POST.get("record_id")); contract_id = _uuid(request.POST.get("contract_id")); account_id = _uuid(request.POST.get("account_id"))
     tx_type = request.POST.get("transaction_type") or ""; partner_id = _uuid(request.POST.get("partner_id"))
-    incoming_code = legacy._semantic_code(alias, "finance.value.transaction_type.in", "in")
-    if not partner_id and contract_id and tx_type == incoming_code:
-        partner_id = _uuid(_client_id_from_contract(alias, contract_id))
+    office = request.POST.get("office_common") == "1" if "office_common" in request.POST else None
     org_id = _org_for_write(alias, request, contract_id=contract_id, account_id=account_id)
     if not org_id:
         return HttpResponseBadRequest("귀속회사를 확인하세요.")
@@ -431,14 +429,14 @@ def transaction_save(request):
             if record_id:
                 cur.execute("""UPDATE fin.transactions SET transaction_date=NULLIF(%s,'')::date,transaction_type=%s,amount=%s,partner_id=%s,
                     account_id=%s,description=%s,contract_id=%s,project_id=%s,my_org_unit_id=%s,claim_id=%s,payment_request_id=%s,
-                    category_code=%s,evidence_type=%s,memo=%s,updated_at=now() WHERE id=%s AND is_deleted=false""",
-                    params + [str(record_id)])
+                    category_code=%s,evidence_type=%s,memo=%s,office_common=COALESCE(%s,office_common) AND %s::uuid IS NULL,updated_at=now() WHERE id=%s AND is_deleted=false""",
+                    params + [office, contract_id, str(record_id)])
                 messages.success(request, "입출금 내역을 수정했습니다.")
             else:
                 cur.execute("""INSERT INTO fin.transactions(transaction_date,transaction_type,amount,partner_id,account_id,description,contract_id,
-                    project_id,my_org_unit_id,claim_id,payment_request_id,category_code,evidence_type,memo,created_by,source_type)
-                    VALUES(NULLIF(%s,'')::date,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id""",
-                    params + [legacy._actor(request)])
+                    project_id,my_org_unit_id,claim_id,payment_request_id,category_code,evidence_type,memo,office_common,created_by,source_type)
+                    VALUES(NULLIF(%s,'')::date,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'manual') RETURNING id""",
+                    params + [bool(office), legacy._actor(request)])
                 record_id = cur.fetchone()[0]
                 messages.success(request, "입출금 내역을 등록했습니다.")
     if request.POST.get("connect"):

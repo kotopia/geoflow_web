@@ -1,4 +1,4 @@
-"""Back up finance tenants, apply only 0059 and verify its read paths."""
+"""Back up finance tenants and apply the reviewed settlement and ledger migrations."""
 from pathlib import Path
 
 from django.conf import settings
@@ -13,6 +13,7 @@ from control.tenant_migration_context import allow_tenant_provisioning_migration
 from geoflow_ops.finance_pages_v4 import balance_totals
 
 TARGET = ("webgisapp", "0059_finance_settlement")
+LEDGER = ("webgisapp", "0062_ledger_attribution")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -50,14 +51,14 @@ def registered_tenants():
     return targets
 
 
-def forward_plan(executor):
+def forward_plan(executor, target=TARGET):
     applied = executor.recorder.applied_migrations()
     if FINANCE_BASE not in applied:
         raise CommandError("Tenant is missing the finance base migration")
-    if TARGET in applied:
+    if target in applied:
         return []
-    plan = executor.migration_plan([TARGET])
-    if [(m.app_label, m.name, backwards) for m, backwards in plan] != [(*TARGET, False)]:
+    plan = executor.migration_plan([target])
+    if [(m.app_label, m.name, backwards) for m, backwards in plan] != [(*target, False)]:
         raise CommandError("Finance activation requires a separate migration")
     return plan
 
@@ -78,8 +79,22 @@ def verify(connection):
     balance_totals(connection.alias)
 
 
+def verify_ledger(connection):
+    from geoflow_ops.finance_pages_v2 import _rows
+    from geoflow_ops.services.ledger_reporting import annual_ledger, category_rules
+    from geoflow_ops.views_finance import _semantic_code
+
+    if LEDGER not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Ledger migration was not recorded")
+    alias = connection.alias
+    rows = _rows(alias, "ledger")[3]
+    annual_ledger(rows, category_rules(alias), None, "office",
+                  _semantic_code(alias, "finance.value.transaction_type.in", "in"),
+                  _semantic_code(alias, "finance.value.transaction_type.out", "out"))
+
+
 class Command(BaseCommand):
-    help = "Check active tenant finance schemas. Apply 0059 with per-tenant backups."
+    help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
     def add_arguments(self, parser):
         parser.add_argument("--apply", action="store_true")
@@ -87,30 +102,35 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         tenants = registered_tenants()
+        self.activate(tenants, TARGET, verify, options)
+        self.activate(tenants, LEDGER, verify_ledger, options)
+
+    def activate(self, tenants, target, verify_schema, options):
+        version = target[1].split("_")[0]
         pending = []
         for connection in tenants:
-            if forward_plan(MigrationExecutor(connection)):
+            if forward_plan(MigrationExecutor(connection), target):
                 pending.append(connection)
             else:
-                verify(connection)
-        self.stdout.write(f"finance_0059_tenants={len(tenants)} pending={len(pending)}")
+                verify_schema(connection)
+        self.stdout.write(f"finance_{version}_tenants={len(tenants)} pending={len(pending)}")
         if not options["apply"]:
             return
         if pending and not options["backup_dir"]:
             raise CommandError("Private backup directory required")
         for index, connection in enumerate(pending):
-            directory = Path(options["backup_dir"]) / f"tenant-{index+1}"
+            directory = Path(options["backup_dir"]) / f"{version}-tenant-{index+1}"
             backup = backup_central(connection, directory)
-            backup.rename(directory / "before-finance-settlement.dump")
+            backup.rename(directory / f"before-finance-{version}.dump")
         for connection in pending:
             alias = connection.alias
             with transaction.atomic(using=alias), allow_tenant_provisioning_migrations(alias), connection.cursor() as cur:
                 cur.execute("SET LOCAL lock_timeout='10s'")
                 cur.execute("SET LOCAL statement_timeout='120s'")
-                cur.execute("SELECT pg_advisory_xact_lock(hashtext('finance-settlement-0059'))")
+                cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [f"finance-settlement-{version}"])
                 executor = MigrationExecutor(connection)
-                plan = forward_plan(executor)
+                plan = forward_plan(executor, target)
                 if plan:
-                    executor.migrate([TARGET], plan=plan)
-                verify(connection)
-        self.stdout.write(f"finance_0059_verified={len(tenants)}")
+                    executor.migrate([target], plan=plan)
+                verify_schema(connection)
+        self.stdout.write(f"finance_{version}_verified={len(tenants)}")
