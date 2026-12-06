@@ -143,7 +143,7 @@ def _master_data(alias):
     return org_units, contracts, partners, accounts, cards
 
 
-def _rows(alias, section=None):
+def _rows(alias, section=None, *, contract_id=""):
     claims, invoices, payments, transactions = [], [], [], []
     with connections[alias].cursor() as cur:
         if section is None or section == "claims":
@@ -246,9 +246,10 @@ def _rows(alias, section=None):
                   LEFT JOIN ctr.contracts k ON k.id=CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END
                   LEFT JOIN ops.my_org_units o ON o.id=t.my_org_unit_id
                  WHERE t.is_deleted=false
+                   AND (%s='' OR (CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END)::text=%s)
                  ORDER BY t.transaction_date DESC,t.created_at DESC,t.id,part.line
 
-                """
+                """, [contract_id, contract_id]
             )
             transactions = [
                 {"id": r[0], "date": r[1], "type": r[2], "amount": r[3], "partner_id": r[4] or "", "partner": r[5],

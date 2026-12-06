@@ -74,6 +74,8 @@ def finance_section(request, section="claims"):
             cancelled = v2.legacy._semantic_code(alias, f"finance.value.{key}.cancelled", "cancelled")
             items[:] = [r for r in items if r["balance"] > 0 and r["status"] != cancelled]
     if request.GET.get("id"):
+        if section == "payments":
+            payments = [r for r in payments if r["id"] == request.GET["id"]]
         invoices = [r for r in invoices if r["id"] == request.GET["id"]]
     if selected_org:
         accounts = [a for a in accounts if str(a.get("org_unit_id") or "") == selected_org]
@@ -82,12 +84,25 @@ def finance_section(request, section="claims"):
     if section == "ledger":
         from .services.ledger_reporting import annual_ledger, category_rules
         rules = category_rules(alias)
+        from django.utils import timezone
+        month = request.GET.get("month", "")
+        direction = request.GET.get("direction", "")
+        if month not in {str(m) for m in range(1, 13)}:
+            month = ""
+        if direction not in ("in", "out"):
+            direction = ""
+        if month:
+            today = timezone.localdate()
+            transactions = [r for r in transactions if r["date"] and r["date"].month == int(month) and r["date"] <= today]
+        if direction:
+            code = v2.legacy._semantic_code(alias, "finance.value.transaction_type."+direction, direction)
+            transactions = [r for r in transactions if r["type"] == code]
         transactions, ledger = annual_ledger(
             transactions, rules, request.GET.get("year"), request.GET.get("attribution", ""),
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.in", "in"),
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
         )
-        ledger["rules"] = rules
+        ledger.update(rules=rules, month=month, direction=direction)
         if can_edit_finance(request):
             from .finance_ledger_tools import rules_for
             ledger["recurring"] = rules_for(alias, selected_org)
@@ -96,6 +111,15 @@ def finance_section(request, section="claims"):
             ledger["batch"] = batch
             transactions = [row for row in transactions if row["batch"] == batch]
     listing = {"claims":claims, "payments":payments, "ledger":transactions, "invoices":invoices}
+    summary = {}
+    if section in ("claims","payments"):
+        claim = section == "claims"
+        key = "claim_status" if claim else "payment_status"
+        cancelled = v2.legacy._semantic_code(alias, f"finance.value.{key}.cancelled", "cancelled")
+        active = [r for r in listing[section] if r["status"] != cancelled]
+        summary = dict(total=sum(r["total" if claim else "amount"] or 0 for r in active),
+                       settled=sum(r["received" if claim else "paid"] or 0 for r in active),
+                       balance=sum(max(r["balance"],0) for r in active))
     size = 30 if request.GET.get("size") == "30" else 15
     page = Paginator(listing[section], size).get_page(request.GET.get("page"))
     listing[section] = page.object_list
@@ -106,6 +130,7 @@ def finance_section(request, section="claims"):
         "finance_section": section,
         "ledger": ledger,
         "outstanding": outstanding,
+        "summary": summary,
         "progress_code": v2.legacy._semantic_code(alias, "finance.value.claim_type.progress", "progress") if section == "claims" else None,
         "org_units": org_units,
         "finance_selected_org": selected_org,

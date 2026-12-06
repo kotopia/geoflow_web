@@ -2,6 +2,7 @@
 {% load static humanize finance_tags %}
 {% block title %}Finance | GeoFlow{% endblock %}
 {% block content %}
+{% include "geoflow_ops/finance/_nav.html"  %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
     <h1 class="h3 mb-1">{% if finance_section == 'dashboard' %}대장·현황{% elif finance_section == 'claims' %}청구/지급{% elif finance_section == 'invoices' %}세금계산서{% elif finance_section == 'payments' %}청구/지급{% elif finance_section == 'ledger' %}입출금대장{% elif finance_section == 'balance' %}미수·미지급{% else %}계좌·카드{% endif %}</h1>
@@ -21,13 +22,18 @@
 <nav class="nav nav-tabs mb-3"><a class="nav-link {% if finance_section == 'claims' %}active{% endif %}" href="{% url 'tenant:finance_claims' %}">청구</a><a class="nav-link {% if finance_section == 'payments' %}active{% endif %}" href="{% url 'tenant:finance_payments' %}">지급</a></nav>
 <div class="btn-group btn-group-sm mb-3"><a class="btn btn-{% if outstanding %}outline-{% endif %}primary" href="?">전체</a><a class="btn btn-{% if not outstanding %}outline-{% endif %}primary" href="?outstanding=1">{% if finance_section == 'claims' %}미수만 보기{% else %}미지급만 보기{% endif %}</a></div>
 {% endif %}
+{% if summary %}
+<div class="fin-head fin-box mb-3"><span>취소 제외 · {% if finance_section == 'claims' %}청구{% else %}지급 요청{% endif %} {{ summary.total|intcomma }}원</span>
+<span class="text-primary">정산 {{ summary.settled|intcomma }}원</span><strong>잔액 {{ summary.balance|intcomma }}원</strong>
+{% if request.GET.id %}<a href="?">전체 목록</a>{% endif %}<a href="{% url 'tenant:finance_overview' %}?view=schedule">정산 일정 ›</a></div>
+{% endif %}
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}{% endif %}
 
 
 {% if finance_section == 'claims' %}
 <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
 <thead><tr><th>청구일</th><th>사업명</th><th>청구처</th><th class="text-end">청구액</th><th class="text-end">수금액</th><th class="text-end">미수금</th><th>귀속회사</th><th>상태</th></tr></thead><tbody>
-{% for r in claims %}<tr>
+{% for r in claims %}<tr tabindex="0" data-fin-row>
 <td>{{ r.date|date:"Y-m-d" }}</td><td><a href="{% url 'tenant:finance_claim_detail' r.id %}">{{ r.contract|default:r.title }}</a>
 <div class="text-muted small"><span data-ref-field="finance.claim_type">{{ r.claim_type }}</span>{% if r.installment and r.claim_type == progress_code %} {{ r.installment }}차{% endif %}</div></td>
 <td>{{ r.partner|default:"—" }}</td><td class="text-end">{{ r.total|intcomma }}</td><td class="text-end">{{ r.received|intcomma }}</td><td class="text-end">{{ r.balance|intcomma }}</td><td>{{ r.org_unit|default:"—" }}</td>
@@ -36,11 +42,11 @@
 {% endif %}
 
 {% if finance_section == 'invoices' %}
-<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>작성일</th><th>귀속회사</th><th>구분</th><th>거래처</th><th>계약</th><th class="text-end">합계</th><th>승인번호</th><th>상태</th><th>증빙</th><th></th></tr></thead><tbody>{% for r in invoices %}<tr><td>{{ r.written_date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td data-ref-field="finance.invoice_type">{{ r.type|default:'-' }}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}</td><td class="text-end">{{ r.total|intcomma }}</td><td>{{ r.approval_no|default:'-' }}</td><td data-ref-field="finance.invoice_status">{{ r.status|default:'-' }}</td><td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td><td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'invoice' r.id %}">계산서 보기 · 연결</a> {% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="invoice" data-target="#invoiceModal" data-id="{{ r.id }}" data-written-date="{{ r.written_date|date:'Y-m-d' }}" data-issued-date="{{ r.issued_date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-partner-id="{{ r.partner_id }}" data-contract-id="{{ r.contract_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-approval-no="{{ r.approval_no|escape }}" data-supply="{{ r.supply }}" data-vat="{{ r.vat }}" data-total="{{ r.total }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button> <form method="post" action="{% url 'tenant:finance_record_delete' 'invoice' r.id %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 세금계산서가 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>작성일</th><th>귀속회사</th><th>구분</th><th>거래처</th><th>계약</th><th class="text-end">합계</th><th>승인번호</th><th>상태</th><th>증빙</th><th></th></tr></thead><tbody>{% for r in invoices %}<tr tabindex="0" data-fin-row><td>{{ r.written_date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td data-ref-field="finance.invoice_type">{{ r.type|default:'-' }}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}</td><td class="text-end">{{ r.total|intcomma }}</td><td>{{ r.approval_no|default:'-' }}</td><td data-ref-field="finance.invoice_status">{{ r.status|default:'-' }}</td><td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td><td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'invoice' r.id %}">계산서 보기 · 연결</a> {% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="invoice" data-target="#invoiceModal" data-id="{{ r.id }}" data-written-date="{{ r.written_date|date:'Y-m-d' }}" data-issued-date="{{ r.issued_date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-partner-id="{{ r.partner_id }}" data-contract-id="{{ r.contract_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-approval-no="{{ r.approval_no|escape }}" data-supply="{{ r.supply }}" data-vat="{{ r.vat }}" data-total="{{ r.total }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button> <form method="post" action="{% url 'tenant:finance_record_delete' 'invoice' r.id %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 세금계산서가 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
 {% endif %}
 
 {% if finance_section == 'payments' %}
-<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>요청일</th><th>귀속회사</th><th>지급명</th><th>수취 서류</th><th>지급처</th><th>계약</th><th class="text-end">지급예정</th><th class="text-end">지급완료</th><th class="text-end">미지급</th><th>상태</th><th></th></tr></thead><tbody>{% for r in payments %}<tr><td>{{ r.date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td>{{ r.title }}</td><td>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>요청일</th><th>귀속회사</th><th>지급명</th><th>수취 서류</th><th>지급처</th><th>계약</th><th class="text-end">지급예정</th><th class="text-end">지급완료</th><th class="text-end">미지급</th><th>상태</th><th></th></tr></thead><tbody>{% for r in payments %}<tr tabindex="0" data-fin-row><td>{{ r.date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td>{{ r.title }}</td><td>
 {% include "geoflow_ops/finance/record_file.html" with kind="payment_bill" attachment=r.bill_attachment id=r.id label="청구서" %}
 {% include "geoflow_ops/finance/record_file.html" with kind="payment_statement" attachment=r.statement_attachment id=r.id label="거래명세서" %}
 {% for id in r.issued_invoices %}<a href="{% url 'tenant:finance_invoices' %}?id={{ id }}">계산서 · 수취 확인</a>{% empty %}계산서 · 미확인{% endfor %}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}</td><td class="text-end">{{ r.amount|intcomma }}</td><td class="text-end">{{ r.paid|intcomma }}</td><td class="text-end">{{ r.balance|intcomma }}</td><td data-ref-field="finance.payment_status">{{ r.status|default:'-' }}</td><td class="text-end">{% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="payment" data-target="#paymentModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-due-date="{{ r.due_date|date:'Y-m-d' }}" data-title-value="{{ r.title|escape }}" data-contract-id="{{ r.contract_id }}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-amount="{{ r.amount }}" data-category="{{ r.category }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}">수정</button>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 지급 건이 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
@@ -54,7 +60,9 @@
 {% if page.has_previous %}<a href="?{{ query }}&amp;page={{ page.previous_page_number }}">이전</a>{% endif %}
 <span>{{ page.number }} / {{ page.paginator.num_pages }} · {{ page.paginator.count }}건</span>
 {% if page.has_next %}<a href="?{{ query }}&amp;page={{ page.next_page_number }}">다음</a>{% endif %}
-<form method="get">{% if outstanding %}<input type="hidden" name="outstanding" value="1">{% endif %}
+<form method="get">{% if request.GET.id %}<input type="hidden" name="id" value="{{ request.GET.id }}">{% endif %}
+{% if ledger.month %}<input type="hidden" name="month" value="{{ ledger.month }}">{% endif %}
+{% if ledger.direction %}<input type="hidden" name="direction" value="{{ ledger.direction }}">{% endif %}{% if outstanding %}<input type="hidden" name="outstanding" value="1">{% endif %}
 {% if ledger.batch %}<input type="hidden" name="batch" value="{{ ledger.batch }}">{% endif %}{% if ledger %}<input type="hidden" name="year" value="{{ ledger.year|stringformat:'d' }}"><input type="hidden" name="attribution" value="{{ ledger.attribution }}">{% endif %}
 <select name="size" aria-label="페이지당 건수" onchange="this.form.submit()"><option value="15">15개씩</option><option value="30" {% if page.paginator.per_page == 30 %}selected{% endif %}>30개씩</option></select></form></nav>
 {% if can_write %}
@@ -68,6 +76,8 @@
 
 <div class="modal fade" id="financeImportModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">{% if finance_section == 'ledger' %}입출금대장 · 엑셀 가져오기{% else %}Excel 가져오기{% endif %}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0" style="height:78vh;overflow:hidden"><iframe title="Finance Excel 가져오기" data-fin-import-frame style="display:block;border:0;width:100%;height:100%"></iframe></div></div></div></div>
 
+<dialog class="fin-drawer" aria-label="상세 내역"><div class="fin-head"><h2>상세 내역</h2><form method="dialog"><button class="btn-close" aria-label="닫기"></button></form></div><dl></dl><div class="d-flex gap-2 flex-wrap" data-actions></div></dialog>
+<script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
 {% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=ledger-results"></script>{% endblock %}

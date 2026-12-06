@@ -1,0 +1,12 @@
+<section class="fin-box" data-plan>
+<div class="fin-head"><h2>월별 실제 투입일 기준</h2><label>대상 월 <input type="month" value="{{ today|date:'Y-m' }}" class="form-control form-control-sm w-auto d-inline" data-month></label></div>
+<p>한 사람의 월 근무일과 일 단가를 입력하고 계약별 투입일을 나눠 보세요. 배부안은 이 화면에서만 계산되며, 급여와 입출금대장에 저장되지 않습니다.</p>
+<template id="worker"><article class="border-top py-3">
+<div class="d-flex gap-3 flex-wrap align-items-end mb-2"><label>직원 식별명<input class="form-control" data-person placeholder="이름 또는 사번"></label>
+<label>월 근무일<input type="number" data-cap min="1" max="31" class="form-control"></label>
+<label>일 단가 (원)<input type="number" data-rate min="0" class="form-control"></label><button class="btn btn-outline-secondary" data-delete>직원 삭제</button></div>
+<div data-lines></div><button class="btn btn-sm btn-outline-primary" data-add>+ 계약 추가</button> <output class="ms-3"></output></article></template>
+<template id="allocation"><div class="d-flex gap-2 mb-2"><select class="form-select" aria-label="배부 계약">{% for c in contracts %}<option value="{{ c.id }}" {% if request.GET.contract == c.id %}selected{% endif %}>{{ c.code }} · {{ c.name }}</option>{% endfor %}<option value="office">사무실 공통</option></select>
+<input type="number" min="0" step="0.5" placeholder="투입일" aria-label="투입일" class="form-control w-auto" data-days><button class="btn btn-sm btn-outline-secondary" data-remove>삭제</button></div></template>
+<div data-workers></div><button class="btn btn-outline-primary btn-sm" data-new>+ 직원 추가</button>
+<div class="mt-3" data-result aria-live="polite"></div></section>

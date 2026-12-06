@@ -10,7 +10,7 @@
   </select></label><button class="btn btn-sm btn-primary">조회</button>
 </form>
 <section aria-label="연간 요약" class="card card-body mb-3 py-2">
-  <div class="d-flex gap-3 flex-wrap"><strong>{{ ledger.year|stringformat:"d" }}년 통장 합계</strong>
+  <div class="d-flex gap-3 flex-wrap"><strong>{{ ledger.year|stringformat:"d" }}년 {% if ledger.month %}{{ ledger.month }}월{% endif %} {% if ledger.direction == 'in' %}입금{% elif ledger.direction == 'out' %}출금{% endif %} 통장 합계{% if ledger.month or ledger.direction %} <a href="?year={{ ledger.year|stringformat:'d' }}">연간 전체 보기</a>{% endif %}</strong>
     <span>입금 {{ ledger.totals.deposit|intcomma }}원</span><span>출금 {{ ledger.totals.withdrawal|intcomma }}원</span></div>
   <div class="d-flex gap-3 flex-wrap"><strong>분류 기준 집계</strong>
     <span>수입 {{ ledger.totals.income|intcomma }}원</span><span>경비 {{ ledger.totals.expense|intcomma }}원</span>
@@ -42,7 +42,7 @@
 <select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% include 'geoflow_ops/finance/_category_options.html' with categories=ledger.rules %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
 <div class="card table-responsive"><table class="table table-hover align-middle mb-0">
 <thead><tr>{% if can_write %}<th>선택</th>{% endif %}<th>거래일</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th><th>귀속</th><th>분류</th><th>거래처</th><th>메모</th><th>귀속회사</th><th>계좌</th><th>증빙</th><th></th></tr></thead>
-<tbody>{% for r in transactions %}<tr>
+<tbody>{% for r in transactions %}<tr tabindex="0" data-fin-row>
 {% if can_write %}<td><input aria-label="거래 선택" {% if r.line %}disabled{% endif %} type="checkbox" name="record" value="{{ r.id }}" form="bulk-classify"></td>{% endif %}
 <td class="text-nowrap">{{ r.date|date:'Y-m-d' }}</td><td>{{ r.description|default:'—' }}{% if r.line %}<small class="d-block text-primary">분할 {{ r.line }} · 원본 {{ r.original_amount|intcomma }}원</small>{% endif %}</td>
 <td class="text-end text-primary">{% if r.deposit != None %}{{ r.deposit|intcomma }}{% else %}—{% endif %}</td>

@@ -1,0 +1,50 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load humanize static %}
+{% block title %}경영 현황 | GeoFlow{% endblock %}
+{% block content %}
+{% include "geoflow_ops/finance/_nav.html" %}
+<div class="fin-head">
+<h1 class="h3 mb-0">{% if mode == 'schedule' %}정산 일정{% elif mode == 'profit' %}손익 분석{% elif mode == 'people' %}인건비 배부안{% else %}경영 현황{% endif %} <small class="fs-6 text-muted">{{ today|date:"Y.m.d" }} 기준</small></h1>
+<div class="d-flex gap-2 flex-wrap">
+{% if mode != 'overview' %}<a class="btn btn-outline-secondary btn-sm" href="?">경영 현황</a>{% endif %}
+<a class="btn btn-outline-primary btn-sm" href="?view=profit">손익 분석</a>
+<a class="btn btn-outline-primary btn-sm" href="?view=people">인건비 배부안</a>
+{% if can_write %}<a class="btn btn-outline-primary btn-sm" href="{% url 'tenant:finance_ledger' %}?import=1">엑셀 가져오기</a>
+<a class="btn btn-primary btn-sm" href="{% url 'tenant:finance_claim_create' %}">청구 등록</a>{% endif %}
+</div></div>
+{% if mode == 'overview' %}
+{% url 'tenant:finance_ledger' as ledger_url %}
+<div class="fin-kpis">
+<a href="{{ ledger_url }}?year={{ today|date:'Y' }}&month={{ today|date:'n' }}&direction=in">이번 달 입금<strong class="text-primary">{{ current.deposit|intcomma }}원</strong><small>통장 기준 · 오늘까지</small></a>
+<a href="{{ ledger_url }}?year={{ today|date:'Y' }}&month={{ today|date:'n' }}&direction=out">이번 달 출금<strong>{{ current.withdrawal|intcomma }}원</strong><small>순증감 {{ current.net|intcomma }}원</small></a>
+<a href="{% url 'tenant:finance_claims' %}?outstanding=1">미수금<strong class="text-danger">{{ receivable|intcomma }}원</strong><small>전체 미수 청구 보기 ›</small></a>
+<a href="{% url 'tenant:finance_payments' %}?outstanding=1">미지급금<strong style="color:#af6706">{{ payable|intcomma }}원</strong><small>전체 미지급 보기 ›</small></a>
+</div>
+<div class="fin-pair"><section class="fin-box">
+<div class="fin-head"><h2>월별 입출금</h2><div><span class="text-primary">● 입금</span>　<span style="color:#098878">● 출금</span></div>
+<div><a href="?months=6">6개월</a>　<a href="?months=12">12개월</a></div></div>
+<div class="mx-3">
+<svg viewBox="-7 -8 614 168" width="100%" role="img" aria-label="월별 통장 입금과 출금 추이">
+<path d="M0 0H600M0 50H600M0 100H600M0 150H600" stroke="#e4ebf4"/>
+<polyline points="{% for m in months %}{{ m.x }},{{ m.deposit_y }} {% endfor %}" fill="none" stroke="#416bcc" stroke-width="3"/>
+<polyline points="{% for m in months %}{{ m.x }},{{ m.withdrawal_y }} {% endfor %}" fill="none" stroke="#098878" stroke-width="3"/>
+{% for m in months %}<a href="{{ ledger_url }}?year={{ m.month|date:'Y' }}&month={{ m.month|date:'n' }}"><title>{{ m.month|date:"Y.m" }} 입금 {{ m.deposit|intcomma }}원 · 출금 {{ m.withdrawal|intcomma }}원</title>
+<circle cx="{{ m.x }}" cy="{{ m.deposit_y }}" r="4" fill="#416bcc"/><circle cx="{{ m.x }}" cy="{{ m.withdrawal_y }}" r="4" fill="#098878"/></a>{% endfor %}</svg>
+<div class="fin-chart">{% for m in months %}<a href="{{ ledger_url }}?year={{ m.month|date:'Y' }}&month={{ m.month|date:'n' }}" title="입금 {{ m.deposit|intcomma }}원 · 출금 {{ m.withdrawal|intcomma }}원">{{ m.month|date:"n" }}월</a>{% endfor %}</div></div>
+</section><section class="fin-box"><div class="fin-head"><h2>정산 일정</h2><a href="?view=schedule">전체 {{ due|length }}건 ›</a></div>
+{% include "geoflow_ops/finance/_schedule.html" with entries=due|slice:":4" %}</section></div>
+{% elif mode == 'schedule' %}<section class="fin-box">{% include "geoflow_ops/finance/_schedule.html" with entries=due %}</section>
+{% elif mode == 'people' %}{% include "geoflow_ops/finance/_people.html" %}{% endif %}
+{% if mode == 'overview' or mode == 'profit' %}
+<section class="fin-box"><div class="fin-head"><h2>{% if mode == 'profit' %}계약별 예산과 예상 손익{% else %}계약별 청구·수금 현황{% endif %}</h2>
+<input type="search" class="form-control form-control-sm w-auto" placeholder="사업명 · 발주처 검색" aria-label="계약 검색" data-fin-search></div>
+<div class="table-responsive"><table class="table text-end"><thead><tr><th class="text-start">사업명</th><th class="text-start">발주처</th>
+{% if mode == 'profit' %}<th>공급가액</th><th>실행예산</th><th>순경비</th><th>잔여 예산</th><th>예상 이익</th><th>이익률</th>
+{% else %}<th>계약금액</th><th>청구액</th><th>수금액</th><th>미수금</th><th>미청구액</th><th>수금률</th>{% endif %}</tr></thead>
+<tbody data-fin-contracts>{% for c in contracts %}<tr><td class="text-start">{% if can_contract %}<a href="{% url 'tenant:contract_finance' c.id %}{% if mode == 'profit' %}?tab=budget{% endif %}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</td><td class="text-start">{{ c.client|default:"—" }}</td>
+{% if mode == 'profit' %}<td>{{ c.supply|default_if_none:"—"|intcomma }}</td><td>{{ c.budget|default_if_none:"—"|intcomma }}</td><td>{{ c.spent|intcomma }}</td><td>{{ c.left|default_if_none:"—"|intcomma }}</td><td>{{ c.profit|default_if_none:"—"|intcomma }}</td><td>{% if c.revision %}{{ c.margin }}%{% else %}미등록{% endif %}</td>
+{% else %}<td>{{ c.amount|default_if_none:"—"|intcomma }}</td><td>{{ c.billed|intcomma }}</td><td class="text-primary">{{ c.received|intcomma }}</td><td {% if c.remaining %}class="text-danger"{% endif %}>{{ c.remaining|intcomma }}</td><td>{{ c.unbilled|default_if_none:"—"|intcomma }}</td><td>{% if c.billed %}{{ c.rate }}%{% else %}—{% endif %}</td>{% endif %}</tr>{% empty %}<tr><td colspan="8">계약이 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+<small>계약 전체 기간 · 원 단위 · {% if mode == 'profit' %}예상 이익은 공급가액에서 실행예산을 뺀 값입니다. 순경비는 통장 경비에서 환급을 차감한 금액입니다. 공통경비 배부 전입니다.{% else %}수금률은 청구액 대비 확정 수금액입니다. 계약 미지정 건은 상단 잔액에만 포함됩니다.{% endif %}</small></section>
+{% endif %}
+<script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
+{% endblock %}
