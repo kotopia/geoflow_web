@@ -14,7 +14,7 @@
     var label=document.createElement('span');label.className='text-muted small';label.textContent='귀속회사';wrap.appendChild(label);
     var sel=document.createElement('select');sel.className='form-select form-select-sm';sel.style.maxWidth='320px';
     var selected=String(data.selected||'');sel.appendChild(makeOption('all','전체 회사',!selected));
-    (data.options||[]).forEach(function(item){var text=String(item.name||'');if(item.biz_no)text+=' · '+item.biz_no;sel.appendChild(makeOption(String(item.id||''),text,String(item.id||'')===selected));});
+    (data.options||[]).forEach(function(item){var text=String(item.name||'');sel.appendChild(makeOption(String(item.id||''),text,String(item.id||'')===selected));});
     sel.addEventListener('change',function(){var u=new URL(window.location.href);u.searchParams.set('org',sel.value||'all');window.location.href=u.toString();});
     wrap.appendChild(sel);
     var first=root.firstElementChild;if(first)root.insertBefore(wrap,first.nextSibling);else root.appendChild(wrap);

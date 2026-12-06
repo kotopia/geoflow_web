@@ -41,7 +41,7 @@
 <form method="post" id="bulk-classify" class="d-flex gap-2 mb-2" action="{% url 'tenant:finance_classify' %}">{% csrf_token %}
 <select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% include 'geoflow_ops/finance/_category_options.html' with categories=ledger.rules %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
 <div class="card table-responsive"><table class="table table-hover align-middle mb-0">
-<thead><tr>{% if can_write %}<th>선택</th>{% endif %}<th>거래일</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th><th>귀속</th><th>분류</th><th>거래처</th><th>귀속회사</th><th>계좌</th><th>증빙</th><th></th></tr></thead>
+<thead><tr>{% if can_write %}<th>선택</th>{% endif %}<th>거래일</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th><th>귀속</th><th>분류</th><th>거래처</th><th>메모</th><th>귀속회사</th><th>계좌</th><th>증빙</th><th></th></tr></thead>
 <tbody>{% for r in transactions %}<tr>
 {% if can_write %}<td><input aria-label="거래 선택" {% if r.line %}disabled{% endif %} type="checkbox" name="record" value="{{ r.id }}" form="bulk-classify"></td>{% endif %}
 <td class="text-nowrap">{{ r.date|date:'Y-m-d' }}</td><td>{{ r.description|default:'—' }}{% if r.line %}<small class="d-block text-primary">분할 {{ r.line }} · 원본 {{ r.original_amount|intcomma }}원</small>{% endif %}</td>
@@ -50,12 +50,61 @@
 <td>{% if r.office_common %}사무실 공통{% else %}{{ r.contract|default:'미지정' }}{% endif %}</td>
 <td><span data-ref-field="finance.transaction_category">{{ r.category|default:'미분류 · 검토 필요' }}</span><button type="button" class="category-info" data-code="{{ r.category }}" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></td><td>{% if r.partner_id %}<strong>{{ r.partner }}</strong> <small class="text-success">연결</small>{% else %}<small>미연결</small>{% endif %}
 {% if r.original_partner %}<small class="d-block text-muted">원문 {{ r.original_partner }}</small>{% endif %}</td>
+<td style="min-width:10rem">{% if can_write %}
+<form class="ledger-memo" data-id="{{ r.id }}" method="post" action="{% url 'tenant:finance_transaction_memo' r.id %}">{% csrf_token %}
+  <input type="hidden" name="version" value="{{ r.version }}">
+  <textarea rows="1" name="memo" class="form-control form-control-sm" aria-label="거래 메모" placeholder="메모 입력">{{ r.memo }}</textarea>
+  <button class="btn btn-sm btn-outline-primary" hidden>저장</button><output class="small" aria-live="polite"></output>
+</form>{% else %}{{ r.memo|default:'—'|linebreaksbr }}{% endif %}</td>
 <td>{{ r.org_unit|default:'—' }}</td><td>{{ r.account|default:'—' }}</td>
 <td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'transaction' r.id %}">추천·연결</a> {% if can_write %}
 <a class="btn btn-sm btn-outline-secondary" href="{% url 'tenant:finance_split' r.id %}">금액 분할</a>
 {% if not r.line %}{% if r.description and r.category %}
 <form method="post" class="d-inline" action="{% url 'tenant:finance_rule_save' %}" onsubmit="return confirm('같은 회사·방향·적요의 규칙을 이 거래의 분류와 귀속, 거래처로 저장하거나 갱신할까요?')">
 {% csrf_token %}<input type="hidden" name="id" value="{{ r.id }}"><button class="btn btn-sm btn-link" name="action" value="remember">규칙 저장</button></form>{% endif %}
-<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="transaction" data-target="#transactionModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-amount="{{ r.amount }}" data-attribution="{% if r.office_common %}office{% else %}{{ r.contract_id }}{% endif %}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-account-id="{{ r.account_id }}" data-description="{{ r.description|escape }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-category="{{ r.category }}" data-evidence="{{ r.evidence }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="12" class="text-center py-4">조회 조건에 맞는 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="transaction" data-target="#transactionModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-amount="{{ r.amount }}" data-attribution="{% if r.office_common %}office{% else %}{{ r.contract_id }}{% endif %}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-account-id="{{ r.account_id }}" data-description="{{ r.description|escape }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-category="{{ r.category }}" data-evidence="{{ r.evidence }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="13" class="text-center py-4">조회 조건에 맞는 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
 
 {% include 'geoflow_ops/finance/_category_help.html' with rules=ledger.rules %}
+{% if can_write %}
+<script>
+for (const form of document.querySelectorAll('.ledger-memo')) {
+  const field = form.elements.memo;
+  const button = form.querySelector('button');
+  const status = form.querySelector('output');
+  field.addEventListener('input', () => {
+    button.hidden = field.value === field.defaultValue;
+    status.textContent = '';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    field.readOnly = true;
+    try {
+      const response = await fetch(form.action, {method:'POST',body:new FormData(form)});
+      const result = await response.json();
+      if (!response.ok || !result.version) {
+        status.textContent = result.error || '저장 실패';
+        return;
+      }
+      const id = form.dataset.id;
+      for (const other of document.querySelectorAll('.ledger-memo[data-id="' + id + '"]')) {
+        const memo = other.elements.memo;
+        if (other !== form && memo.value !== memo.defaultValue) continue;
+        other.elements.version.value = result.version;
+        memo.defaultValue = memo.value = field.value;
+      }
+      const edit = document.querySelector('[data-fin-edit][data-id="' + id + '"]');
+      if (edit) edit.dataset.memo = field.value;
+      button.hidden = true;
+      status.textContent = '저장됨';
+    } catch {
+      status.textContent = '저장 결과를 확인할 수 없습니다.';
+    } finally {
+      button.disabled = false;
+      field.readOnly = false;
+    }
+  });
+}
+</script>
+{% endif %}

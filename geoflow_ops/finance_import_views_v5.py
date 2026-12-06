@@ -108,6 +108,10 @@ def _commit_preview(alias, preview, selected, request):
         if global_org and global_org not in {org["id"] for org in _choices(alias)[0]}:
             global_org = ""
         preview["global_org_id"] = global_org
+        for row in preview["rows"]:
+            field = f"row_memo_{row['index']}"
+            if field in request.POST:
+                row["payload"]["memo"] = request.POST[field]
 
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:

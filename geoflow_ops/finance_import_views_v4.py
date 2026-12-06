@@ -29,11 +29,11 @@ from .services.finance_access import can_edit_finance, can_view_finance
 
 def _choices(alias):
     with connections[alias].cursor() as cur:
-        cur.execute("SELECT id::text,name,COALESCE(biz_no,'') FROM ops.my_org_units ORDER BY name")
+        cur.execute("SELECT id::text,COALESCE(NULLIF(trim(label),''),name),COALESCE(biz_no,'') FROM ops.my_org_units ORDER BY name")
         org_units = [{"id": r[0], "name": r[1], "biz_no": r[2]} for r in cur.fetchall()]
         cur.execute(
             """
-            SELECT c.id::text,COALESCE(c.code,''),c.name,c.client_id::text,COALESCE(p.name,''),c.org_unit_id::text,COALESCE(o.name,'')
+            SELECT c.id::text,COALESCE(c.code,''),c.name,c.client_id::text,COALESCE(p.name,''),c.org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM ctr.contracts c
               LEFT JOIN ctr.partners p ON p.id=c.client_id
               LEFT JOIN ops.my_org_units o ON o.id=c.org_unit_id
@@ -45,7 +45,7 @@ def _choices(alias):
         partners = [{"id": r[0], "name": r[1]} for r in cur.fetchall()]
         cur.execute(
             """
-            SELECT a.id::text,a.bank_name,a.account_name,a.my_org_unit_id::text,COALESCE(o.name,'')
+            SELECT a.id::text,a.bank_name,a.account_name,a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM fin.accounts a LEFT JOIN ops.my_org_units o ON o.id=a.my_org_unit_id
              WHERE a.active=true ORDER BY o.name,a.bank_name,a.account_name
             """

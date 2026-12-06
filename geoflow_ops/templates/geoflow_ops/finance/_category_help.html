@@ -6,58 +6,113 @@
 #category-help article {padding:14px 18px;border-bottom:1px solid #edf0f4}
 #category-help p {margin:6px 0 0;line-height:1.6}
 #category-help small {color:#50637d;margin-left:10px}
+.category-open {text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:6em}
+#category-help summary {padding:10px 16px;background:#f5f8fc;font-weight:600;cursor:pointer;border-bottom:1px solid #dee5ee;display:list-item}
+#category-help article {padding:8px 18px}
+#category-help [data-choose] {background:none;border:0;color:#165caa;padding:4px 0;text-align:left;cursor:pointer}
+#category-help [data-detail] {float:right;background:none;border:none;color:#165caa;font-size:18px}
 </style>
 <dialog id="category-help" aria-labelledby="category-help-title">
   <header><strong id="category-help-title">분류 상세보기</strong>
     <button type="button" class="btn btn-sm btn-outline-secondary" autofocus>닫기</button>
   </header>
   <input type="search" class="form-control" aria-label="분류 검색" placeholder="분류·검색어 찾기 (예: 기름값, AWS)">
-  {% for rule in rules %}
-  <article data-keywords="{{ rule.keywords }}" data-code="{{ rule.code }}" data-active="{{ rule.active|yesno:'yes,no' }}">
-    <strong>{{ rule.group }} › {{ rule.name }}</strong>
-    <small>{% if rule.treatment == 'income' %}수입{% elif rule.treatment == 'expense' %}경비{% elif rule.treatment == 'exclude' %}집계 제외{% else %}집계 기준 미지정{% endif %}</small>
-    <p>{{ rule.detail|default:'등록된 설명이 없습니다.' }}</p>
-    {% if rule.active %}<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-choose>선택</button>{% endif %}
-  </article>
+  <button type="button" class="btn btn-sm btn-link" data-clear>선택 해제</button>
+  {% regroup rules by group as groups %}
+  {% for group in groups %}
+  <details>
+    <summary>{{ group.grouper|default:'기타' }}</summary>
+    {% for rule in group.list %}
+    <article data-keywords="{{ rule.keywords }}" data-code="{{ rule.code }}" data-active="{{ rule.active|yesno:'yes,no' }}">
+      <button type="button" data-detail aria-expanded="false" aria-label="{{ rule.name }} 설명">ⓘ</button>
+      <button type="button" data-choose>{{ rule.name }}</button>
+      <small>{% if rule.treatment == 'income' %}수입{% elif rule.treatment == 'expense' %}경비{% elif rule.treatment == 'exclude' %}집계 제외{% else %}집계 기준 미지정{% endif %}</small>
+      <p hidden>{{ rule.detail|default:'등록된 설명이 없습니다.' }}</p>
+    </article>
+    {% endfor %}
+  </details>
   {% endfor %}
   <p class="p-3" hidden>등록된 분류 정보가 없습니다.</p>
 </dialog>
 <script>
 (() => {
   const dialog = document.getElementById('category-help');
-  const entries = dialog.querySelectorAll('article');
-  dialog.querySelector('button').addEventListener('click', () => dialog.close());
   const search = dialog.querySelector('input');
+  const clear = dialog.querySelector('[data-clear]');
+  const selector = 'select.row-category, #batch-category, #bulk-classify select[name=category_code], #transactionModal select[name=category_code], #parts select[name=category]';
   let select;
-  function filter(code) {
+  function sync(field) {
+    field.nextElementSibling.textContent = field.selectedOptions[0]?.textContent || '분류 선택';
+  }
+  function setup() {
+    document.querySelectorAll(selector).forEach(field => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = field.className.replace(/row-category/g, '') + ' category-open';
+      button.setAttribute('aria-haspopup', 'dialog');
+      field.after(button);
+      field.hidden = true;
+      field.style.display = 'none';
+      sync(field);
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
+  else setup();
+  document.addEventListener('change', e => { if (e.target.matches(selector)) sync(e.target); });
+  document.addEventListener('reset', e => setTimeout(() => e.target.querySelectorAll(selector).forEach(sync)));
+  document.addEventListener('shown.bs.modal', e => e.target.querySelectorAll(selector).forEach(sync));
+  document.addEventListener('invalid', e => {
+    if (!e.target.matches(selector)) return;
+    e.preventDefault();
+    if (!dialog.open) e.target.nextElementSibling.click();
+  }, true);
+  function detail(entry, open) {
+    entry.querySelector('p').hidden = !open;
+    entry.querySelector('[data-detail]').setAttribute('aria-expanded', String(open));
+  }
+  function filter(code = '') {
     const term = search.value.trim().toLowerCase();
     let count = 0;
-    for (const entry of entries) {
-      const match = (entry.textContent + ' ' + entry.dataset.keywords).toLowerCase().includes(term);
-      entry.hidden = code ? entry.dataset.code !== code : entry.dataset.active !== 'yes' || !match;
-      const choose = entry.querySelector('[data-choose]');
-      if (choose) choose.hidden = !select;
-      if (!entry.hidden) count++;
+    for (const group of dialog.querySelectorAll('details')) {
+      const title = group.querySelector('summary').textContent;
+      let visible = false;
+      for (const entry of group.querySelectorAll('article')) {
+        const match = (title + ' ' + entry.textContent + ' ' + entry.dataset.keywords).toLowerCase().includes(term);
+        entry.hidden = code ? entry.dataset.code !== code : entry.dataset.active !== 'yes' || !match;
+        entry.querySelector('[data-choose]').disabled = !select || entry.dataset.active !== 'yes';
+        detail(entry, Boolean(code) && !entry.hidden);
+        if (!entry.hidden) visible = true;
+      }
+      group.hidden = !visible;
+      group.open = visible && Boolean(term || code);
+      if (visible) count++;
     }
     dialog.querySelector(':scope > p').hidden = count > 0;
   }
-  search.addEventListener('input', () => filter(''));
+  search.addEventListener('input', () => filter());
+  dialog.querySelector('header button').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => {
-    if (!select || !event.target.closest('[data-choose]')) return;
-    select.value = event.target.closest('article').dataset.code;
+    const entry = event.target.closest('article');
+    if (event.target.closest('[data-detail]')) detail(entry, entry.querySelector('p').hidden);
+    if (!select || !event.target.closest('[data-choose],[data-clear]')) return;
+    select.value = entry?.dataset.code || '';
     select.dispatchEvent(new Event('change', {bubbles:true}));
     dialog.close();
   });
   document.addEventListener('click', event => {
-    const button = event.target.closest('.category-info');
+    const button = event.target.closest('.category-info,.category-open');
     if (!button) return;
-    select = button.hasAttribute('data-code') ? null : button.parentElement.querySelector('select');
+    select = button.hasAttribute('data-code') ? null : button.parentElement.querySelector(selector);
+    clear.hidden = !select || select.required || !select.value;
     search.value = '';
-    filter(button.dataset.code ?? select?.value);
+    const info = button.matches('.category-info');
+    dialog.querySelector('strong').textContent = info ? '분류 상세보기' : '분류 선택';
+    filter(info ? button.dataset.code ?? select?.value : '');
     const container = button.closest('.modal') || document.body;
     if (dialog.parentElement !== container) container.append(dialog);
     dialog.showModal();
     dialog.scrollTop = 0;
+    search.focus();
   });
 })();
 </script>

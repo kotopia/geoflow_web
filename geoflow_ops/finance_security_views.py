@@ -1,7 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import connections
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
@@ -315,6 +315,28 @@ def record_hard_delete(request, kind, record_id):
 def contract_finance_summary(request, contract_id):
     _require_view(request)
     return views_finance.contract_finance_summary(request, contract_id)
+
+
+@login_required
+@require_POST
+def transaction_memo(request, record_id):
+    from django.utils.dateparse import parse_datetime
+
+    alias = _require_write(request)
+    try:
+        version = parse_datetime(request.POST.get("version", ""))
+    except ValueError:
+        version = None
+    if not version or "memo" not in request.POST:
+        return JsonResponse({"error": "거래 정보와 메모를 확인하세요."}, status=400)
+    with connections[alias].cursor() as cur:
+        cur.execute("""UPDATE fin.transactions SET memo=NULLIF(%s,''),updated_at=clock_timestamp()
+                       WHERE id=%s AND updated_at=%s AND NOT is_deleted RETURNING updated_at""",
+                    [request.POST["memo"], record_id, version])
+        saved = cur.fetchone()
+    if not saved:
+        return JsonResponse({"error": "거래가 변경되었습니다. 새로고침 후 확인하세요."}, status=409)
+    return JsonResponse({"version": saved[0].isoformat()})
 
 
 @login_required

@@ -73,7 +73,7 @@ def _master_data(alias):
     with connections[alias].cursor() as cur:
         cur.execute(
             """
-            SELECT id::text,name,COALESCE(type,''),COALESCE(biz_no,''),COALESCE(label,'')
+            SELECT id::text,name,COALESCE(type,''),COALESCE(biz_no,''),COALESCE(trim(label),'')
               FROM ops.my_org_units
              ORDER BY name
             """
@@ -86,7 +86,7 @@ def _master_data(alias):
         cur.execute(
             """
             SELECT c.id::text,COALESCE(c.code,''),c.name,c.client_id::text,COALESCE(p.name,''),
-                   c.org_unit_id::text,COALESCE(o.name,''),c.start_date,c.end_date
+                   c.org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),c.start_date,c.end_date
               FROM ctr.contracts c
               LEFT JOIN ctr.partners p ON p.id=c.client_id
               LEFT JOIN ops.my_org_units o ON o.id=c.org_unit_id
@@ -114,7 +114,7 @@ def _master_data(alias):
         cur.execute(
             """
             SELECT a.id::text,a.bank_name,a.account_name,COALESCE(a.account_number,''),a.currency,a.active,
-                   a.my_org_unit_id::text,COALESCE(o.name,'')
+                   a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM fin.accounts a
               LEFT JOIN ops.my_org_units o ON o.id=a.my_org_unit_id
              ORDER BY a.active DESC,o.name,a.bank_name,a.account_name
@@ -128,7 +128,7 @@ def _master_data(alias):
 
         cur.execute(
             """
-            SELECT c.id::text,c.my_org_unit_id::text,COALESCE(o.name,''),c.issuer,c.card_name,
+            SELECT c.id::text,c.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),c.issuer,c.card_name,
                    COALESCE(c.masked_number,''),c.active,COALESCE(c.memo,'')
               FROM fin.cards c
               LEFT JOIN ops.my_org_units o ON o.id=c.my_org_unit_id
@@ -150,7 +150,7 @@ def _rows(alias, section=None):
             cur.execute(
                 """
                 SELECT c.id::text,c.claim_date,c.due_date,c.expected_receipt_date,c.title,c.partner_id::text,COALESCE(p.name,''),
-                       c.contract_id::text,COALESCE(k.name,''),c.my_org_unit_id::text,COALESCE(o.name,''),
+                       c.contract_id::text,COALESCE(k.name,''),c.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),
                        c.supply_amount,c.vat_amount,c.total_amount,COALESCE(c.claim_type,''),COALESCE(c.status,''),COALESCE(c.memo,''),
                        COALESCE((SELECT settled FROM fin.settlements WHERE claim_id=c.id),0)
                   , c.installment,
@@ -182,7 +182,7 @@ def _rows(alias, section=None):
                 """
                 SELECT i.id::text,i.written_date,i.issued_date,COALESCE(i.invoice_type,''),i.partner_id::text,
                        COALESCE(p.name,i.source_partner_name,''),i.contract_id::text,COALESCE(k.name,''),
-                       i.my_org_unit_id::text,COALESCE(o.name,''),i.claim_id::text,i.payment_request_id::text,
+                       i.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),i.claim_id::text,i.payment_request_id::text,
                        i.supply_amount,i.vat_amount,i.total_amount,COALESCE(i.approval_no,''),COALESCE(i.status,''),
                        COALESCE(i.memo,''),COALESCE(i.source_type,'manual'),i.attachment_id::text
                   FROM fin.tax_invoices i
@@ -206,7 +206,7 @@ def _rows(alias, section=None):
             cur.execute(
                 """
                 SELECT q.id::text,q.request_date,q.due_date,q.title,q.partner_id::text,COALESCE(p.name,''),q.contract_id::text,
-                       COALESCE(k.name,''),q.my_org_unit_id::text,COALESCE(o.name,''),q.amount,COALESCE(q.category_code,''),
+                       COALESCE(k.name,''),q.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),q.amount,COALESCE(q.category_code,''),
                        COALESCE(q.status,''),COALESCE(q.memo,''),
                        COALESCE((SELECT settled FROM fin.settlements WHERE payment_request_id=q.id),0)
                        ,q.bill_attachment_id,q.statement_attachment_id,
@@ -234,10 +234,10 @@ def _rows(alias, section=None):
                 """
                 SELECT t.id::text,t.transaction_date,COALESCE(t.transaction_type,''),COALESCE(part.amount,t.amount),t.partner_id::text,
                        COALESCE(p.name,t.source_partner_name,''),t.account_id::text,COALESCE(a.bank_name||' '||a.account_name,''),
-                       COALESCE(t.description,''),CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(o.name,''),
+                       COALESCE(t.description,''),CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),
                        t.claim_id::text,t.payment_request_id::text,COALESCE(pc.code,t.category_code,''),COALESCE(t.evidence_type,''),
                        COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,COALESCE(part.office,t.office_common),t.import_batch_id::text,
-                       t.source_partner_name,part.line,t.amount
+                       t.source_partner_name,part.line,t.amount,t.updated_at
                   FROM fin.transactions t
                   LEFT JOIN fin.transaction_parts part ON part.transaction_id=t.id
                   LEFT JOIN ops.settings_nodes pc ON pc.id=part.category_id
@@ -255,7 +255,7 @@ def _rows(alias, section=None):
                  "account_id": r[6] or "", "account": r[7], "description": r[8], "contract_id": r[9] or "", "contract": r[10],
                  "org_unit_id": r[11] or "", "org_unit": r[12], "claim_id": r[13] or "", "payment_request_id": r[14] or "",
                  "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "office_common": r[20], "batch": r[21],
-                 "original_partner": r[22] or "", "line": r[23], "original_amount": r[24]}
+                 "original_partner": r[22] or "", "line": r[23], "original_amount": r[24], "version": r[25].isoformat()}
                 for r in cur.fetchall()
             ]
     return claims, invoices, payments, transactions

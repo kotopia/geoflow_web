@@ -20,6 +20,12 @@
 .reviewing .sticky-actions {align-items:center;gap:8px;padding:8px 0;flex-wrap:wrap}
 .batch-menu {position:relative;margin-left:auto}
 .batch-menu .batch-bar {position:absolute;right:0;bottom:100%;width:min(390px,70vw);background:white;box-shadow:0 4px 18px #0002}
+.contract-options {position:fixed;z-index:1100;background:white;box-shadow:0 5px 20px #24344b30;border:1px solid #cdd7e4;border-radius:7px;overflow:auto;width:min(400px,96vw);overscroll-behavior:contain}
+.contract-options button {display:block;width:100%;text-align:left;background:white;color:#263958;border:0;border-bottom:1px solid #eef1f5;padding:6px 12px}
+.contract-options small {display:block;color:#546987}
+.contract-options button:hover,.contract-options .current {background:#e7f0ff}
+.row-memo {min-width:8rem;resize:vertical}
+.reviewing .row-memo:focus {min-height:4rem;user-select:text;cursor:text}
 .reviewing tr[hidden] {display:none}
 .reviewing .filters {align-items:center;flex-wrap:wrap}
 .reviewing .edit-hint {font-size:.82rem;color:#46576a;margin-left:6px}
@@ -46,8 +52,8 @@
 <span class="settings-label">가져오기 설정 ▾</span></summary>
 <p>헤더 {{ preview.header_row }}행 · 설정 변경 시 파일을 다시 선택해 미리보기를 갱신하세요.</p>
 {% endif %}<form method="post" enctype="multipart/form-data" class="row g-3">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="modal" value="1"><input type="hidden" name="import_type" value="{{ import_type }}">
-  <div class="col-md-4"><label class="form-label">귀속회사</label><select name="default_org_unit_id" class="form-select"><option value="">계약/계좌에서 자동</option>{% for o in org_units %}<option value="{{ o.id }}" {% if default_org_unit_id == o.id %}selected{% endif %}>{{ o.name }}{% if o.biz_no %} · {{ o.biz_no }}{% endif %}</option>{% endfor %}</select><div class="form-text">계약 또는 계좌로 결정되지 않는 행에 적용됩니다.</div></div>
-  {% if import_type == 'transaction' %}<div class="col-md-4"><label class="form-label">계좌</label><select name="default_account_id" class="form-select"><option value="">선택 안 함</option>{% for a in accounts %}<option value="{{ a.id }}" {% if default_account_id == a.id %}selected{% endif %}>{{ a.org_unit_name }} · {{ a.bank_name }} {{ a.account_name }}</option>{% endfor %}</select><div class="form-text">은행 거래내역이면 계좌 선택을 권장합니다.</div></div>{% endif %}
+  <div class="col-md-4"><label class="form-label">귀속회사</label><select name="default_org_unit_id" class="form-select"><option value="">계약/계좌에서 자동</option>{% for o in org_units %}<option value="{{ o.id }}" {% if default_org_unit_id == o.id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select><div class="form-text">계약 또는 계좌로 결정되지 않는 행에 적용됩니다.</div></div>
+  {% if import_type == 'transaction' %}<div class="col-md-4"><label class="form-label">계좌</label><select name="default_account_id" class="form-select"><option value="">선택 안 함</option>{% for a in accounts %}<option data-org="{{ a.org_unit_id }}" value="{{ a.id }}" {% if default_account_id == a.id %}selected{% endif %}>{{ a.org_unit_name }} · {{ a.bank_name }} {{ a.account_name }}</option>{% endfor %}</select><div class="form-text">은행 거래내역이면 계좌 선택을 권장합니다.</div></div>{% endif %}
   {% if import_type == 'invoice' %}<div class="col-md-4"><label class="form-label">세금계산서 방향</label><select name="invoice_direction" class="form-select"><option value="auto" {% if invoice_direction == 'auto' %}selected{% endif %}>자동 판정</option><option value="sales" {% if invoice_direction == 'sales' %}selected{% endif %}>매출로 보기</option><option value="purchase" {% if invoice_direction == 'purchase' %}selected{% endif %}>매입으로 보기</option></select></div>{% endif %}
   <div class="col-md-2"><label class="form-label">헤더 행</label><input type="number" min="1" name="header_row" class="form-control" value="{{ header_row }}" placeholder="자동"><div class="form-text">비우면 상단 30행 자동탐색</div></div>
   <div class="col-md-6"><label class="form-label">Excel 파일 *</label><input type="file" name="file" class="form-control" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required></div>
@@ -55,7 +61,7 @@
 </form>{% if import_type == 'transaction' and preview %}</details>{% endif %}{% endif %}
 
 {% if preview %}{% if import_type != 'transaction' %}<hr><div class="mb-2"><strong>{{ preview.file_name }}</strong> · 헤더 {{ preview.header_row }}행 · 인식 필드 {{ preview.matched_fields|join:', ' }}</div>{% endif %}
-<datalist id="finance-contract-list">{% if preview.import_type == 'transaction' %}<option value="사무실 공통" data-id="office"></option>{% endif %}{% for c in contracts %}<option value="{{ c.code }} · {{ c.name }}" data-id="{{ c.id }}" data-client-id="{{ c.client_id }}" data-client-name="{{ c.client_name|escape }}"></option>{% endfor %}</datalist>
+<datalist id="finance-contract-list">{% if preview.import_type == 'transaction' %}<option value="사무실 공통" data-id="office"></option>{% endif %}{% for c in contracts %}<option value="{{ c.code }} · {{ c.name }}" data-id="{{ c.id }}" data-client-id="{{ c.client_id }}" data-client-name="{{ c.client_name|escape }}" data-org="{{ c.org_unit_id }}"></option>{% endfor %}</datalist>
 <datalist id="finance-partner-list">{% for p in partners %}<option value="{{ p.name }}" data-id="{{ p.id }}"></option>{% endfor %}</datalist>
 <form method="post" id="preview-form">{% csrf_token %}<input type="hidden" name="action" value="commit"><input type="hidden" name="modal" value="1"><input type="hidden" name="import_type" value="{{ preview.import_type }}">
 {% if preview.import_type == 'transaction' %}
@@ -64,13 +70,13 @@
 <button type="button" data-filter="in" aria-pressed="false">입금</button>
 <button type="button" data-filter="out" aria-pressed="false">출금</button>
 <span class="edit-hint">행 클릭으로 편집 선택 · Ctrl 개별 추가/해제 · Shift 범위 선택</span>
-<label class="ms-auto">계약·계좌로 확인되지 않는 행의 귀속회사
+<label class="ms-auto">기본 귀속회사
 <select name="fallback_org" class="form-select form-select-sm w-auto d-inline">
-<option value="">선택</option>{% for org in org_units %}<option value="{{ org.id }}" {% if preview.global_org_id == org.id %}selected{% endif %}>{{ org.name }} · {{ org.biz_no }}</option>{% endfor %}</select></label>
+<option value="">선택</option>{% for org in org_units %}<option value="{{ org.id }}" {% if preview.global_org_id == org.id %}selected{% endif %}>{{ org.name }}</option>{% endfor %}</select></label>
 </div>
 {% else %}{% include 'geoflow_ops/finance/_import_batch.html' %}{% endif %}
-<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" aria-label="표시된 행 모두 체크" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
-{% for r in preview.rows %}<tr class="{% if r.status == 'duplicate' %}table-warning{% elif r.status == 'error' %}table-danger{% elif r.status == 'warning' %}table-info{% endif %}" data-row-index="{{ r.index }}" data-direction="{{ r.display.direction }}" data-amount="{{ r.display.amount }}"><td>{% if r.selectable %}<input type="checkbox" class="form-check-input row-check" name="selected" aria-label="엑셀 {{ r.row_no }}행 저장" value="{{ r.index }}" {% if r.default_selected %}checked{% endif %}>{% endif %}</td>{% if preview.import_type == 'transaction' %}
+<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" aria-label="표시된 행 모두 체크" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}메모</th><th>상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
+{% for r in preview.rows %}<tr class="{% if r.status == 'duplicate' %}table-warning{% elif r.status == 'error' %}table-danger{% elif r.status == 'warning' %}table-info{% endif %}" data-row-index="{{ r.index }}" data-description="{{ r.payload.description }}" data-account="{% firstof r.payload.account_id preview.global_account_id %}" data-direction="{{ r.display.direction }}" data-amount="{{ r.display.amount }}"><td>{% if r.selectable %}<input type="checkbox" class="form-check-input row-check" name="selected" aria-label="엑셀 {{ r.row_no }}행 저장" value="{{ r.index }}" {% if r.default_selected %}checked{% endif %}>{% endif %}</td>{% if preview.import_type == 'transaction' %}
 <td class="date" title="엑셀 {{ r.row_no }}행">{% if r.selectable %}<button type="button" class="edit-date" aria-pressed="false" aria-label="엑셀 {{ r.row_no }}행 편집 선택">{{ r.display.date }}</button>{% else %}{{ r.display.date }}{% endif %}</td><td>{{ r.display.description }}</td>
 <td class="money deposit">{% if r.display.direction == 'in' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 <td class="money">{% if r.display.direction == 'out' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
@@ -79,6 +85,7 @@
 <option value="">미분류</option>{% include 'geoflow_ops/finance/_category_options.html' with selected=r.payload.category_code %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></div></td>{% endif %}
 <td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}">
 {% if preview.import_type == 'transaction' %}<small class="d-block"><span class="partner-state"></span> · 원문 {{ r.payload.source_partner_name|default:'—' }}</small>{% endif %}</td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
+<textarea rows="1" class="form-control form-control-sm row-memo" aria-label="엑셀 {{ r.row_no }}행 메모" name="row_memo_{{ r.index }}">{{ r.payload.memo|default:'' }}</textarea></td><td>
 {% if r.rule_notice %}<small class="d-block text-primary">{{ r.rule_notice }}</small>{% endif %}{% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
@@ -108,7 +115,7 @@ function setPartner(row,id){var hidden=row.querySelector('.row-partner-id'),labe
 function setContract(row,id){var hidden=row.querySelector('.row-contract-id'),label=row.querySelector('.row-contract-label'),item=contracts.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
 function syncContract(row){var label=row.querySelector('.row-contract-label'),hidden=row.querySelector('.row-contract-id'),item=label?contracts.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
 function syncPartner(row){var label=row.querySelector('.row-partner-label'),hidden=row.querySelector('.row-partner-id'),item=label?partners.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';partnerState(row);}
-document.querySelectorAll('.row-contract-label').forEach(function(el){el.addEventListener('change',function(){syncContract(el.closest('tr'));});el.addEventListener('blur',function(){syncContract(el.closest('tr'));});});
+if (!document.body.classList.contains('reviewing')) document.querySelectorAll('.row-contract-label').forEach(function(el){el.addEventListener('change',function(){syncContract(el.closest('tr'));});el.addEventListener('blur',function(){syncContract(el.closest('tr'));});});
 document.querySelectorAll('.row-partner-label').forEach(function(el){el.addEventListener('change',function(){syncPartner(el.closest('tr'));});el.addEventListener('blur',function(){syncPartner(el.closest('tr'));});});
 var all=document.getElementById('check-all');if(all && !document.querySelector('.reviewing'))all.addEventListener('change',function(){document.querySelectorAll('.row-check').forEach(function(c){c.checked=all.checked;});});
 var ac=document.getElementById('apply-contract');if(ac)ac.addEventListener('click',function(){var value=document.getElementById('batch-contract').value;batchRows().forEach(function(row){setContract(row,value);});});
@@ -147,7 +154,7 @@ if (document.body.classList.contains('reviewing')) {
   editable.forEach(row => row.classList.add('editable'));
   document.querySelector('#preview-form tbody').addEventListener('click', event => {
     const row = event.target.closest('tr.editable');
-    if (!row || row.hidden || event.target.closest('input,select,label,details,a,button:not(.edit-date)')) return;
+    if (!row || row.hidden || event.target.closest('input,textarea,select,label,details,a,button:not(.edit-date)')) return;
     if (event.target.closest('td') === row.cells[0]) return;
     const additive = event.ctrlKey || event.metaKey;
     const toggleOff = additive && row.classList.contains('edit-selected');
@@ -211,10 +218,13 @@ if (document.body.classList.contains('reviewing')) {
       input.setAttribute('aria-label', kind === 'contract' ? '계약 지정' : '거래처 지정');
     }
   });
+  {% include 'geoflow_ops/finance/_contract_picker.js' %}
   const batchCategory = document.getElementById('apply-category');
   batchCategory.addEventListener('click', () => {
     const category = document.getElementById('batch-category').value;
-    batchRows().forEach(row => { row.querySelector('.row-category').value = category; });
+    batchRows().forEach(row => { const field = row.querySelector('.row-category');
+      field.value = category;
+      field.dispatchEvent(new Event('change', {bubbles:true})); });
   });
   refresh();
 }

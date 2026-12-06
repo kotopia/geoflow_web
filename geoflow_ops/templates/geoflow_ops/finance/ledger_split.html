@@ -51,6 +51,7 @@
     const row = parts.firstElementChild.cloneNode(true);
     row.querySelectorAll('input,select').forEach(field => {field.value = '';});
     parts.append(row);
+    row.querySelector("select[name=category]").dispatchEvent(new Event("change", {bubbles:true}));
     refresh();
   });
   parts.addEventListener('click', event => {
