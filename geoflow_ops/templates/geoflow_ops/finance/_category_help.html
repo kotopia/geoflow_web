@@ -11,11 +11,13 @@
   <header><strong id="category-help-title">분류 상세보기</strong>
     <button type="button" class="btn btn-sm btn-outline-secondary" autofocus>닫기</button>
   </header>
+  <input type="search" class="form-control" aria-label="분류 검색" placeholder="분류·검색어 찾기 (예: 기름값, AWS)">
   {% for rule in rules %}
-  <article data-code="{{ rule.code }}" data-active="{{ rule.active|yesno:'yes,no' }}">
-    <strong>{{ rule.name }}</strong>
+  <article data-keywords="{{ rule.keywords }}" data-code="{{ rule.code }}" data-active="{{ rule.active|yesno:'yes,no' }}">
+    <strong>{{ rule.group }} › {{ rule.name }}</strong>
     <small>{% if rule.treatment == 'income' %}수입{% elif rule.treatment == 'expense' %}경비{% elif rule.treatment == 'exclude' %}집계 제외{% else %}집계 기준 미지정{% endif %}</small>
     <p>{{ rule.detail|default:'등록된 설명이 없습니다.' }}</p>
+    {% if rule.active %}<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-choose>선택</button>{% endif %}
   </article>
   {% endfor %}
   <p class="p-3" hidden>등록된 분류 정보가 없습니다.</p>
@@ -25,16 +27,33 @@
   const dialog = document.getElementById('category-help');
   const entries = dialog.querySelectorAll('article');
   dialog.querySelector('button').addEventListener('click', () => dialog.close());
-  document.addEventListener('click', event => {
-    const button = event.target.closest('.category-info');
-    if (!button) return;
-    const code = button.dataset.code ?? button.parentElement.querySelector('select')?.value;
+  const search = dialog.querySelector('input');
+  let select;
+  function filter(code) {
+    const term = search.value.trim().toLowerCase();
     let count = 0;
     for (const entry of entries) {
-      entry.hidden = code ? entry.dataset.code !== code : entry.dataset.active !== 'yes';
+      const match = (entry.textContent + ' ' + entry.dataset.keywords).toLowerCase().includes(term);
+      entry.hidden = code ? entry.dataset.code !== code : entry.dataset.active !== 'yes' || !match;
+      const choose = entry.querySelector('[data-choose]');
+      if (choose) choose.hidden = !select;
       if (!entry.hidden) count++;
     }
     dialog.querySelector(':scope > p').hidden = count > 0;
+  }
+  search.addEventListener('input', () => filter(''));
+  dialog.addEventListener('click', event => {
+    if (!select || !event.target.closest('[data-choose]')) return;
+    select.value = event.target.closest('article').dataset.code;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+    dialog.close();
+  });
+  document.addEventListener('click', event => {
+    const button = event.target.closest('.category-info');
+    if (!button) return;
+    select = button.hasAttribute('data-code') ? null : button.parentElement.querySelector('select');
+    search.value = '';
+    filter(button.dataset.code ?? select?.value);
     const container = button.closest('.modal') || document.body;
     if (dialog.parentElement !== container) container.append(dialog);
     dialog.showModal();

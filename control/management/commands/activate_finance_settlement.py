@@ -14,6 +14,7 @@ from geoflow_ops.finance_pages_v4 import balance_totals
 
 TARGET = ("webgisapp", "0059_finance_settlement")
 LEDGER = ("webgisapp", "0062_ledger_attribution")
+TOOLS = ("webgisapp", "0064_ledger_tools")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -86,11 +87,21 @@ def verify_ledger(connection):
 
     if LEDGER not in MigrationExecutor(connection).recorder.applied_migrations():
         raise CommandError("Ledger migration was not recorded")
+    if TOOLS not in MigrationExecutor(connection).recorder.applied_migrations():
+        return
     alias = connection.alias
+    with connection.cursor() as cur:
+        cur.execute("SELECT pattern, direction FROM fin.ledger_rules LIMIT 0")
     rows = _rows(alias, "ledger")[3]
     annual_ledger(rows, category_rules(alias), None, "office",
                   _semantic_code(alias, "finance.value.transaction_type.in", "in"),
                   _semantic_code(alias, "finance.value.transaction_type.out", "out"))
+
+
+def verify_tools(connection):
+    if TOOLS not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Ledger tools migration was not recorded")
+    verify_ledger(connection)
 
 
 class Command(BaseCommand):
@@ -104,6 +115,8 @@ class Command(BaseCommand):
         tenants = registered_tenants()
         self.activate(tenants, TARGET, verify, options)
         self.activate(tenants, LEDGER, verify_ledger, options)
+        if options["apply"] or all(LEDGER in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+            self.activate(tenants, TOOLS, verify_tools, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

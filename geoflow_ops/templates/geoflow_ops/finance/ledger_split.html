@@ -1,0 +1,66 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load humanize %}
+{% block content %}
+<h1 class="h3">거래금액 분할</h1>
+<div class="card card-body">
+  <p>{{ source.date|date:'Y-m-d' }} · {{ source.description }} · 원본 <strong>{{ source.amount|intcomma }}원</strong></p>
+  <form method="post" id="split-form">{% csrf_token %}
+    <input type="hidden" name="version" value="{{ version }}">
+    <div id="parts">
+    {% for part in parts %}
+      <div class="d-flex gap-2 mb-2 align-items-end flex-wrap part">
+        <label class="flex-grow-1">귀속
+          <select class="form-select" name="target">
+            <option value="">미지정</option>
+            <option value="office" {% if part.target == 'office' %}selected{% endif %}>사무실 공통</option>
+            {% for c in contracts %}<option value="{{ c.id }}" {% if part.target == c.id %}selected{% endif %}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <div>분류 <button type="button" class="category-info" aria-label="분류 상세보기">ⓘ</button>
+          <select class="form-select" name="category" aria-label="분류" required>
+            <option value="">선택</option>{% include 'geoflow_ops/finance/_category_options.html' with selected=part.code %}
+          </select>
+        </div>
+        <label>금액(원)<input type="number" class="form-control" name="amount" value="{{ part.amount|stringformat:'d' }}" min="1" step="1" required></label>
+        <button type="button" class="btn btn-outline-secondary remove">행 삭제</button>
+      </div>
+    {% endfor %}
+    </div>
+    <button type="button" class="btn btn-outline-primary" id="add">행 추가</button>
+    <output aria-live="polite" id="remaining" class="mx-3"></output>
+    <button class="btn btn-primary" id="save" name="action" value="save">분할 저장</button>
+    {% if existing %}<button class="btn btn-outline-secondary" name="action" value="reset" formnovalidate onclick="return confirm('분할 내역을 지우고 원본 귀속과 분류로 복원할까요?')">분할 해제</button>{% endif %}
+    <a class="btn btn-light" href="{% url 'tenant:finance_ledger' %}?year={{ source.date|date:'Y' }}">목록</a>
+  </form>
+</div>
+{% include 'geoflow_ops/finance/_category_help.html' with rules=categories %}
+<script>
+(() => {
+  const parts = document.getElementById('parts');
+  const total = BigInt("{{ source.amount|stringformat:'d' }}");
+  function refresh() {
+    let left = total;
+    for (const input of parts.querySelectorAll('[name=amount]')) {
+      if (/^\d+$/.test(input.value)) left -= BigInt(input.value);
+    }
+    document.getElementById('remaining').textContent = '남은 금액 ' + left.toLocaleString('ko-KR') + '원';
+    document.getElementById('save').disabled = left !== 0n;
+    parts.querySelectorAll('.remove').forEach(button => {button.disabled = parts.children.length <= 2;});
+  }
+  document.getElementById('add').addEventListener('click', () => {
+    const row = parts.firstElementChild.cloneNode(true);
+    row.querySelectorAll('input,select').forEach(field => {field.value = '';});
+    parts.append(row);
+    refresh();
+  });
+  parts.addEventListener('click', event => {
+    if (event.target.matches('.remove')) {
+      event.target.closest('.part').remove();
+      refresh();
+    }
+  });
+  parts.addEventListener('input', refresh);
+  refresh();
+})();
+</script>
+{% endblock %}

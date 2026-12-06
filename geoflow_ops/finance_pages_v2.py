@@ -232,18 +232,21 @@ def _rows(alias, section=None):
         if section is None or section == "ledger":
             cur.execute(
                 """
-                SELECT t.id::text,t.transaction_date,COALESCE(t.transaction_type,''),t.amount,t.partner_id::text,
+                SELECT t.id::text,t.transaction_date,COALESCE(t.transaction_type,''),COALESCE(part.amount,t.amount),t.partner_id::text,
                        COALESCE(p.name,t.source_partner_name,''),t.account_id::text,COALESCE(a.bank_name||' '||a.account_name,''),
-                       COALESCE(t.description,''),t.contract_id::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(o.name,''),
-                       t.claim_id::text,t.payment_request_id::text,COALESCE(t.category_code,''),COALESCE(t.evidence_type,''),
-                       COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,t.office_common,t.import_batch_id::text
+                       COALESCE(t.description,''),CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(o.name,''),
+                       t.claim_id::text,t.payment_request_id::text,COALESCE(pc.code,t.category_code,''),COALESCE(t.evidence_type,''),
+                       COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,COALESCE(part.office,t.office_common),t.import_batch_id::text,
+                       t.source_partner_name,part.line,t.amount
                   FROM fin.transactions t
+                  LEFT JOIN fin.transaction_parts part ON part.transaction_id=t.id
+                  LEFT JOIN ops.settings_nodes pc ON pc.id=part.category_id
                   LEFT JOIN ctr.partners p ON p.id=t.partner_id
                   LEFT JOIN fin.accounts a ON a.id=t.account_id
-                  LEFT JOIN ctr.contracts k ON k.id=t.contract_id
+                  LEFT JOIN ctr.contracts k ON k.id=CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END
                   LEFT JOIN ops.my_org_units o ON o.id=t.my_org_unit_id
                  WHERE t.is_deleted=false
-                 ORDER BY t.transaction_date DESC,t.created_at DESC
+                 ORDER BY t.transaction_date DESC,t.created_at DESC,t.id,part.line
 
                 """
             )
@@ -251,7 +254,8 @@ def _rows(alias, section=None):
                 {"id": r[0], "date": r[1], "type": r[2], "amount": r[3], "partner_id": r[4] or "", "partner": r[5],
                  "account_id": r[6] or "", "account": r[7], "description": r[8], "contract_id": r[9] or "", "contract": r[10],
                  "org_unit_id": r[11] or "", "org_unit": r[12], "claim_id": r[13] or "", "payment_request_id": r[14] or "",
-                 "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "office_common": r[20], "batch": r[21]}
+                 "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "office_common": r[20], "batch": r[21],
+                 "original_partner": r[22] or "", "line": r[23], "original_amount": r[24]}
                 for r in cur.fetchall()
             ]
     return claims, invoices, payments, transactions

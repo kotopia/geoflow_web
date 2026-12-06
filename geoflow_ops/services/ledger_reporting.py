@@ -25,16 +25,17 @@ CATEGORY_HELP = {
 def category_rules(alias):
     with connections[alias].cursor() as cur:
         cur.execute("""
-            SELECT v.id::text, v.code, v.name, v.active, COALESCE(r.treatment,''), v.description
+            SELECT v.id::text, v.code, v.name, v.active, COALESCE(r.treatment,''), v.description, COALESCE(d.group_name,'기타'), COALESCE(d.keywords,'')
               FROM ops.settings_nodes c JOIN ops.settings_nodes v ON v.parent_id=c.id
+              LEFT JOIN fin.category_detail d ON d.category_id=v.id
               LEFT JOIN fin.category_reporting r ON r.category_id=v.id
              WHERE c.field_ref='finance.transaction_category' AND v.node_type='value'
-             ORDER BY v.ord,v.name
+             ORDER BY d.group_name,v.ord,v.name
         """)
         rules = []
-        for uid, code, name, active, treatment, description in cur.fetchall():
-            detail = (description or "").strip() or CATEGORY_HELP.get(code, "")
-            rules.append(dict(id=uid, code=code, name=name, active=active, treatment=treatment, detail=detail))
+        for uid, code, name, active, treatment, description, group, keywords in cur.fetchall():
+            detail = (description or "").strip() or CATEGORY_HELP.get(code) or (f"사용 예시 · {keywords}" if keywords else "")
+            rules.append(dict(id=uid, code=code, name=name, active=active, treatment=treatment, detail=detail, group=group, keywords=keywords))
         return rules
 
 

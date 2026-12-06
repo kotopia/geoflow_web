@@ -76,9 +76,10 @@
 <td class="money">{% if r.display.direction == 'out' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 {% else %}<td>{{ r.row_no }}</td><td>{{ r.status_label }}</td><td>{{ r.display.date|default:'-' }}</td>{% endif %}<td><input type="text" class="form-control form-control-sm row-contract-label row-map-input" list="finance-contract-list" value="{% if r.payload.contract_id %}{{ r.display.contract|default:'' }}{% endif %}" placeholder="계약 검색"><input type="hidden" class="row-contract-id" name="row_contract_{{ r.index }}" value="{{ r.payload.contract_id }}"></td>
 {% if preview.import_type == 'transaction' %}<td><div class="d-flex align-items-center"><select aria-label="분류" class="form-select form-select-sm row-category" name="row_category_{{ r.index }}">
-<option value="">미분류</option>{% for v in categories %}<option value="{{ v.code }}" {% if r.payload.category_code == v.code %}selected{% endif %}>{{ v.name }}</option>{% endfor %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></div></td>{% endif %}
-<td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}"></td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
-{% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
+<option value="">미분류</option>{% include 'geoflow_ops/finance/_category_options.html' with selected=r.payload.category_code %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></div></td>{% endif %}
+<td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}">
+{% if preview.import_type == 'transaction' %}<small class="d-block"><span class="partner-state"></span> · 원문 {{ r.payload.source_partner_name|default:'—' }}</small>{% endif %}</td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
+{% if r.rule_notice %}<small class="d-block text-primary">{{ r.rule_notice }}</small>{% endif %}{% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
 <output id="totals" aria-live="polite"></output>
@@ -96,10 +97,17 @@ function batchRows() {
   if (!document.body.classList.contains('reviewing')) return checkedRows();
   return Array.from(document.querySelectorAll('#preview-form tr.edit-selected:not([hidden])'));
 }
-function setPartner(row,id){var hidden=row.querySelector('.row-partner-id'),label=row.querySelector('.row-partner-label'),item=partners.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';}
+function partnerState(row) {
+  const status = row.querySelector('.partner-state');
+  if (!status) return;
+  const linked = Boolean(row.querySelector('.row-partner-id').value);
+  status.textContent = linked ? '연결' : '미연결';
+  status.classList.toggle('text-success', linked);
+}
+function setPartner(row,id){var hidden=row.querySelector('.row-partner-id'),label=row.querySelector('.row-partner-label'),item=partners.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';partnerState(row);}
 function setContract(row,id){var hidden=row.querySelector('.row-contract-id'),label=row.querySelector('.row-contract-label'),item=contracts.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
 function syncContract(row){var label=row.querySelector('.row-contract-label'),hidden=row.querySelector('.row-contract-id'),item=label?contracts.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
-function syncPartner(row){var label=row.querySelector('.row-partner-label'),hidden=row.querySelector('.row-partner-id'),item=label?partners.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';}
+function syncPartner(row){var label=row.querySelector('.row-partner-label'),hidden=row.querySelector('.row-partner-id'),item=label?partners.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';partnerState(row);}
 document.querySelectorAll('.row-contract-label').forEach(function(el){el.addEventListener('change',function(){syncContract(el.closest('tr'));});el.addEventListener('blur',function(){syncContract(el.closest('tr'));});});
 document.querySelectorAll('.row-partner-label').forEach(function(el){el.addEventListener('change',function(){syncPartner(el.closest('tr'));});el.addEventListener('blur',function(){syncPartner(el.closest('tr'));});});
 var all=document.getElementById('check-all');if(all && !document.querySelector('.reviewing'))all.addEventListener('change',function(){document.querySelectorAll('.row-check').forEach(function(c){c.checked=all.checked;});});
@@ -193,12 +201,13 @@ if (document.body.classList.contains('reviewing')) {
     if (event.target.matches('.row-check')) refresh();
   });
   rows.forEach(row => {
+    partnerState(row);
     for (const kind of ['contract', 'partner']) {
       const input = row.querySelector('.row-' + kind + '-label');
       const id = row.querySelector('.row-' + kind + '-id').value;
       const item = (kind === 'contract' ? contracts : partners).byId[id];
       if (item) input.value = item.label;
-      input.placeholder = kind === 'contract' ? '귀속 선택' : (input.dataset.sourceName || '선택');
+      input.placeholder = kind === 'contract' ? '귀속 선택' : '거래처 선택';
       input.setAttribute('aria-label', kind === 'contract' ? '계약 지정' : '거래처 지정');
     }
   });

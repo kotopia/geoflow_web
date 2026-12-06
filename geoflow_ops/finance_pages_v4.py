@@ -88,6 +88,9 @@ def finance_section(request, section="claims"):
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
         )
         ledger["rules"] = rules
+        if can_edit_finance(request):
+            from .finance_ledger_tools import rules_for
+            ledger["recurring"] = rules_for(alias, selected_org)
         batch = request.GET.get("batch")
         if batch:
             ledger["batch"] = batch
