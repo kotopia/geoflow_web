@@ -17,6 +17,8 @@
     <span>집계 제외 {{ ledger.totals.excluded }}건</span><span>미분류 {{ ledger.totals.unclassified }}건</span>
     {% if ledger.totals.unmapped %}<span>집계 기준 미지정 {{ ledger.totals.unmapped }}건</span>{% endif %}</div>
 </section>
+{% if ledger.batch %}<div class="alert alert-info py-2">목록에는 이번에 저장한 {{ page.paginator.count }}건만 표시합니다. 위 합계는 선택 연도 전체 기준입니다.
+<a href="?year={{ ledger.year|stringformat:'d' }}">연간 목록 보기</a></div>{% endif %}
 {% if can_hard_delete %}<details class="mb-2"><summary>분류별 연간 집계 설정</summary>
   {% for v in ledger.rules %}<form method="post" action="{% url 'tenant:finance_category_reporting' %}" class="d-flex align-items-center gap-2 my-1">{% csrf_token %}
     <input type="hidden" name="category" value="{{ v.id }}"><label>{{ v.name }}
@@ -25,7 +27,7 @@
     <button class="btn btn-sm btn-outline-secondary">저장</button></form>{% endfor %}
 </details>{% endif %}
 {% if can_write %}<form method="post" id="bulk-classify" class="d-flex gap-2 mb-2" action="{% url 'tenant:finance_classify' %}">{% csrf_token %}
-<select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% for v in refs|dict_get:"finance.transaction_category" %}<option value="{{ v.code }}">{{ v.name }}</option>{% endfor %}</select><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
+<select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% for v in refs|dict_get:"finance.transaction_category" %}<option value="{{ v.code }}">{{ v.name }}</option>{% endfor %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
 <div class="card table-responsive"><table class="table table-hover align-middle mb-0">
 <thead><tr>{% if can_write %}<th>선택</th>{% endif %}<th>거래일</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th><th>귀속</th><th>분류</th><th>거래처</th><th>귀속회사</th><th>계좌</th><th>증빙</th><th></th></tr></thead>
 <tbody>{% for r in transactions %}<tr>
@@ -34,6 +36,8 @@
 <td class="text-end text-primary">{% if r.deposit != None %}{{ r.deposit|intcomma }}{% else %}—{% endif %}</td>
 <td class="text-end">{% if r.withdrawal != None %}{{ r.withdrawal|intcomma }}{% else %}—{% endif %}</td>
 <td>{% if r.office_common %}사무실 공통{% else %}{{ r.contract|default:'미지정' }}{% endif %}</td>
-<td data-ref-field="finance.transaction_category">{{ r.category|default:'미분류 · 검토 필요' }}</td><td>{{ r.partner|default:'—' }}</td>
+<td><span data-ref-field="finance.transaction_category">{{ r.category|default:'미분류 · 검토 필요' }}</span><button type="button" class="category-info" data-code="{{ r.category }}" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></td><td>{{ r.partner|default:'—' }}</td>
 <td>{{ r.org_unit|default:'—' }}</td><td>{{ r.account|default:'—' }}</td>
 <td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'transaction' r.id %}">연결 내역</a> {% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="transaction" data-target="#transactionModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-amount="{{ r.amount }}" data-attribution="{% if r.office_common %}office{% else %}{{ r.contract_id }}{% endif %}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-account-id="{{ r.account_id }}" data-description="{{ r.description|escape }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-category="{{ r.category }}" data-evidence="{{ r.evidence }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button>{% endif %}</td></tr>{% empty %}<tr><td colspan="12" class="text-center py-4">조회 조건에 맞는 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+
+{% include 'geoflow_ops/finance/_category_help.html' with rules=ledger.rules %}

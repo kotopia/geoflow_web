@@ -1,0 +1,44 @@
+<style>
+.category-info {background:transparent;border:0;color:#195ca6;font:600 17px/1.3 sans-serif;padding:2px 5px;cursor:pointer}
+#category-help {width:min(440px,92vw);max-height:75vh;border:1px solid #ced9e6;border-radius:10px;padding:0;color:#24344b;background:#fff}
+#category-help::backdrop {background:#14233955}
+#category-help header {display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:12px 18px;border-bottom:1px solid #dde4ed}
+#category-help article {padding:14px 18px;border-bottom:1px solid #edf0f4}
+#category-help p {margin:6px 0 0;line-height:1.6}
+#category-help small {color:#50637d;margin-left:10px}
+</style>
+<dialog id="category-help" aria-labelledby="category-help-title">
+  <header><strong id="category-help-title">분류 상세보기</strong>
+    <button type="button" class="btn btn-sm btn-outline-secondary" autofocus>닫기</button>
+  </header>
+  {% for rule in rules %}
+  <article data-code="{{ rule.code }}" data-active="{{ rule.active|yesno:'yes,no' }}">
+    <strong>{{ rule.name }}</strong>
+    <small>{% if rule.treatment == 'income' %}수입{% elif rule.treatment == 'expense' %}경비{% elif rule.treatment == 'exclude' %}집계 제외{% else %}집계 기준 미지정{% endif %}</small>
+    <p>{{ rule.detail|default:'등록된 설명이 없습니다.' }}</p>
+  </article>
+  {% endfor %}
+  <p class="p-3" hidden>등록된 분류 정보가 없습니다.</p>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('category-help');
+  const entries = dialog.querySelectorAll('article');
+  dialog.querySelector('button').addEventListener('click', () => dialog.close());
+  document.addEventListener('click', event => {
+    const button = event.target.closest('.category-info');
+    if (!button) return;
+    const code = button.dataset.code ?? button.parentElement.querySelector('select')?.value;
+    let count = 0;
+    for (const entry of entries) {
+      entry.hidden = code ? entry.dataset.code !== code : entry.dataset.active !== 'yes';
+      if (!entry.hidden) count++;
+    }
+    dialog.querySelector(':scope > p').hidden = count > 0;
+    const container = button.closest('.modal') || document.body;
+    if (dialog.parentElement !== container) container.append(dialog);
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  });
+})();
+</script>
