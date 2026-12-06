@@ -75,8 +75,8 @@
 <td class="money deposit">{% if r.display.direction == 'in' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 <td class="money">{% if r.display.direction == 'out' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 {% else %}<td>{{ r.row_no }}</td><td>{{ r.status_label }}</td><td>{{ r.display.date|default:'-' }}</td>{% endif %}<td><input type="text" class="form-control form-control-sm row-contract-label row-map-input" list="finance-contract-list" value="{% if r.payload.contract_id %}{{ r.display.contract|default:'' }}{% endif %}" placeholder="계약 검색"><input type="hidden" class="row-contract-id" name="row_contract_{{ r.index }}" value="{{ r.payload.contract_id }}"></td>
-{% if preview.import_type == 'transaction' %}<td><select aria-label="분류" class="form-select form-select-sm row-category" name="row_category_{{ r.index }}">
-<option value="">미분류</option>{% for v in categories %}<option value="{{ v.code }}" {% if r.payload.category_code == v.code %}selected{% endif %}>{{ v.name }}</option>{% endfor %}</select></td>{% endif %}
+{% if preview.import_type == 'transaction' %}<td><div class="d-flex align-items-center"><select aria-label="분류" class="form-select form-select-sm row-category" name="row_category_{{ r.index }}">
+<option value="">미분류</option>{% for v in categories %}<option value="{{ v.code }}" {% if r.payload.category_code == v.code %}selected{% endif %}>{{ v.name }}</option>{% endfor %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></div></td>{% endif %}
 <td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}"></td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
 {% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
@@ -86,7 +86,9 @@
 <details class="batch-menu"><summary aria-disabled="true">일괄 입력 <span id="edit-count" aria-live="polite">0건</span></summary>{% include 'geoflow_ops/finance/_import_batch.html' %}</details>
 <button class="btn btn-primary" id="save-selection">선택한 행 저장</button>
 {% else %}<span class="small text-muted">계약을 선택하면 해당 계약의 발주처가 거래처에 자동 적용되며, 이후 직접 변경할 수 있습니다.</span><button class="btn btn-primary">선택한 행 저장</button>{% endif %}</div></form>{% endif %}
-</div><script>(function(){
+</div>
+{% if preview.import_type == 'transaction' %}{% include 'geoflow_ops/finance/_category_help.html' with rules=categories %}{% endif %}
+<script>(function(){
 function optionMaps(listId){var byLabel={},byId={};document.querySelectorAll('#'+listId+' option').forEach(function(o){var item={id:String(o.dataset.id||''),label:String(o.value||''),clientId:String(o.dataset.clientId||''),clientName:String(o.dataset.clientName||'')};byLabel[item.label]=item;if(item.id)byId[item.id]=item;});return {byLabel:byLabel,byId:byId};}
 var contracts=optionMaps('finance-contract-list'),partners=optionMaps('finance-partner-list');
 function checkedRows(){return Array.from(document.querySelectorAll('.row-check:checked')).map(function(c){return c.closest('tr');}).filter(Boolean);}

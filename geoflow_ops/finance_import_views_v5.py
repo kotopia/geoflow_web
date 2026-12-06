@@ -24,6 +24,7 @@ from .finance_import_views_v3 import (
 from .finance_import_views_v4 import _choices
 from .finance_pages_v4 import SESSION_KEY
 from .views_finance import _setting_options
+from .services.ledger_reporting import category_rules
 from .services.entity_access import require_tenant_context
 from .services.finance_access import can_edit_finance, can_view_finance
 
@@ -219,7 +220,7 @@ def _render(request, alias, **ctx):
         ctx.setdefault("default_org_unit_id", "")
     ctx.setdefault("default_account_id", "")
     if ctx.get("preview") and ctx["import_type"] == "transaction":
-        ctx["categories"] = _setting_options(alias, "finance.transaction_category")
+        ctx["categories"] = [rule for rule in category_rules(alias) if rule["active"]]
     ctx.update({"org_units": org_units, "contracts": contracts, "partners": partners, "accounts": accounts})
     return render(request, "geoflow_ops/finance/finance_import_popup_v2.html", ctx)
 
