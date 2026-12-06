@@ -21,6 +21,18 @@
 .batch-menu {position:relative;margin-left:auto}
 .batch-menu .batch-bar {position:absolute;right:0;bottom:100%;width:min(390px,70vw);background:white;box-shadow:0 4px 18px #0002}
 .reviewing tr[hidden] {display:none}
+.reviewing .filters {align-items:center;flex-wrap:wrap}
+.reviewing .edit-hint {font-size:.82rem;color:#46576a;margin-left:6px}
+.reviewing tr.editable td {cursor:pointer;user-select:none}
+.reviewing tr.editable input {user-select:text}
+.reviewing .table tbody tr.edit-selected > td {background:#dfedff;box-shadow:none}
+.reviewing .table tbody tr.edit-selected > td:first-child {box-shadow:inset 3px 0 #1759a4}
+.reviewing .edit-date {border:0;background:transparent;padding:0;color:inherit;font:inherit}
+.reviewing .batch-menu .batch-bar {z-index:5;max-height:65vh;overflow:auto;padding:12px}
+.reviewing .batch-menu .batch-bar > div {flex:1 1 55%;min-width:0}
+.reviewing .batch-menu .batch-bar select {width:100%;min-width:0}
+.reviewing .batch-menu summary {color:#1759a4}
+.reviewing .batch-menu summary[aria-disabled=true] {color:#677689;cursor:default}
 </style></head><body class="gf-compact {% if import_type == 'transaction' %}ledger{% if preview %} reviewing{% endif %}{% endif %}"><div class="popup-wrap">
 {% if import_type != 'transaction' %}<div class="mb-3"><h4 class="mb-1">{% if import_type == 'invoice' %}세금계산서{% else %}입출금대장{% endif %} / Excel 가져오기</h4><div class="text-muted small">Excel을 미리 확인한 뒤 각 행의 계약·거래처를 연결하고 선택한 행만 저장합니다.</div></div>{% endif %}
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}{% endif %}
@@ -51,14 +63,15 @@
 <button type="button" data-filter="all" aria-pressed="true">전체</button>
 <button type="button" data-filter="in" aria-pressed="false">입금</button>
 <button type="button" data-filter="out" aria-pressed="false">출금</button>
+<span class="edit-hint">행 클릭으로 편집 선택 · Ctrl 개별 추가/해제 · Shift 범위 선택</span>
 <label class="ms-auto">계약·계좌로 확인되지 않는 행의 귀속회사
 <select name="fallback_org" class="form-select form-select-sm w-auto d-inline">
 <option value="">선택</option>{% for org in org_units %}<option value="{{ org.id }}" {% if preview.global_org_id == org.id %}selected{% endif %}>{{ org.name }} · {{ org.biz_no }}</option>{% endfor %}</select></label>
 </div>
 {% else %}{% include 'geoflow_ops/finance/_import_batch.html' %}{% endif %}
-<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
-{% for r in preview.rows %}<tr class="{% if r.status == 'duplicate' %}table-warning{% elif r.status == 'error' %}table-danger{% elif r.status == 'warning' %}table-info{% endif %}" data-row-index="{{ r.index }}" data-direction="{{ r.display.direction }}" data-amount="{{ r.display.amount }}"><td>{% if r.selectable %}<input type="checkbox" class="form-check-input row-check" name="selected" value="{{ r.index }}" {% if r.default_selected %}checked{% endif %}>{% endif %}</td>{% if preview.import_type == 'transaction' %}
-<td class="date" title="엑셀 {{ r.row_no }}행">{{ r.display.date }}</td><td>{{ r.display.description }}</td>
+<div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" aria-label="표시된 행 모두 체크" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
+{% for r in preview.rows %}<tr class="{% if r.status == 'duplicate' %}table-warning{% elif r.status == 'error' %}table-danger{% elif r.status == 'warning' %}table-info{% endif %}" data-row-index="{{ r.index }}" data-direction="{{ r.display.direction }}" data-amount="{{ r.display.amount }}"><td>{% if r.selectable %}<input type="checkbox" class="form-check-input row-check" name="selected" aria-label="엑셀 {{ r.row_no }}행 저장" value="{{ r.index }}" {% if r.default_selected %}checked{% endif %}>{% endif %}</td>{% if preview.import_type == 'transaction' %}
+<td class="date" title="엑셀 {{ r.row_no }}행">{% if r.selectable %}<button type="button" class="edit-date" aria-pressed="false" aria-label="엑셀 {{ r.row_no }}행 편집 선택">{{ r.display.date }}</button>{% else %}{{ r.display.date }}{% endif %}</td><td>{{ r.display.description }}</td>
 <td class="money deposit">{% if r.display.direction == 'in' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 <td class="money">{% if r.display.direction == 'out' %}{{ r.display.amount|intcomma }}{% else %}—{% endif %}</td>
 {% else %}<td>{{ r.row_no }}</td><td>{{ r.status_label }}</td><td>{{ r.display.date|default:'-' }}</td>{% endif %}<td><input type="text" class="form-control form-control-sm row-contract-label row-map-input" list="finance-contract-list" value="{% if r.payload.contract_id %}{{ r.display.contract|default:'' }}{% endif %}" placeholder="계약 검색"><input type="hidden" class="row-contract-id" name="row_contract_{{ r.index }}" value="{{ r.payload.contract_id }}"></td>
@@ -69,13 +82,18 @@
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
 <output id="totals" aria-live="polite"></output>
-<details class="batch-menu"><summary>일괄지정</summary>{% include 'geoflow_ops/finance/_import_batch.html' %}</details>
+<button type="button" class="btn btn-sm btn-link ms-auto" id="clear-edit" hidden>편집 선택 해제</button>
+<details class="batch-menu"><summary aria-disabled="true">일괄 입력 <span id="edit-count" aria-live="polite">0건</span></summary>{% include 'geoflow_ops/finance/_import_batch.html' %}</details>
 <button class="btn btn-primary" id="save-selection">선택한 행 저장</button>
 {% else %}<span class="small text-muted">계약을 선택하면 해당 계약의 발주처가 거래처에 자동 적용되며, 이후 직접 변경할 수 있습니다.</span><button class="btn btn-primary">선택한 행 저장</button>{% endif %}</div></form>{% endif %}
 </div><script>(function(){
 function optionMaps(listId){var byLabel={},byId={};document.querySelectorAll('#'+listId+' option').forEach(function(o){var item={id:String(o.dataset.id||''),label:String(o.value||''),clientId:String(o.dataset.clientId||''),clientName:String(o.dataset.clientName||'')};byLabel[item.label]=item;if(item.id)byId[item.id]=item;});return {byLabel:byLabel,byId:byId};}
 var contracts=optionMaps('finance-contract-list'),partners=optionMaps('finance-partner-list');
-function selectedRows(){return Array.from(document.querySelectorAll('.row-check:checked')).map(function(c){return c.closest('tr');}).filter(Boolean);}
+function checkedRows(){return Array.from(document.querySelectorAll('.row-check:checked')).map(function(c){return c.closest('tr');}).filter(Boolean);}
+function batchRows() {
+  if (!document.body.classList.contains('reviewing')) return checkedRows();
+  return Array.from(document.querySelectorAll('#preview-form tr.edit-selected:not([hidden])'));
+}
 function setPartner(row,id){var hidden=row.querySelector('.row-partner-id'),label=row.querySelector('.row-partner-label'),item=partners.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';}
 function setContract(row,id){var hidden=row.querySelector('.row-contract-id'),label=row.querySelector('.row-contract-label'),item=contracts.byId[String(id||'')];if(hidden)hidden.value=item?item.id:'';if(label)label.value=item?item.label:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
 function syncContract(row){var label=row.querySelector('.row-contract-label'),hidden=row.querySelector('.row-contract-id'),item=label?contracts.byLabel[String(label.value||'').trim()]:null;if(hidden)hidden.value=item?item.id:'';if(item&&item.clientId&&!document.body.classList.contains("ledger"))setPartner(row,item.clientId);}
@@ -83,29 +101,81 @@ function syncPartner(row){var label=row.querySelector('.row-partner-label'),hidd
 document.querySelectorAll('.row-contract-label').forEach(function(el){el.addEventListener('change',function(){syncContract(el.closest('tr'));});el.addEventListener('blur',function(){syncContract(el.closest('tr'));});});
 document.querySelectorAll('.row-partner-label').forEach(function(el){el.addEventListener('change',function(){syncPartner(el.closest('tr'));});el.addEventListener('blur',function(){syncPartner(el.closest('tr'));});});
 var all=document.getElementById('check-all');if(all && !document.querySelector('.reviewing'))all.addEventListener('change',function(){document.querySelectorAll('.row-check').forEach(function(c){c.checked=all.checked;});});
-var ac=document.getElementById('apply-contract');if(ac)ac.addEventListener('click',function(){var value=document.getElementById('batch-contract').value;selectedRows().forEach(function(row){setContract(row,value);});});
-var ap=document.getElementById('apply-partner');if(ap)ap.addEventListener('click',function(){var value=document.getElementById('batch-partner').value;selectedRows().forEach(function(row){setPartner(row,value);});});
+var ac=document.getElementById('apply-contract');if(ac)ac.addEventListener('click',function(){var value=document.getElementById('batch-contract').value;batchRows().forEach(function(row){setContract(row,value);});});
+var ap=document.getElementById('apply-partner');if(ap)ap.addEventListener('click',function(){var value=document.getElementById('batch-partner').value;batchRows().forEach(function(row){setPartner(row,value);});});
 if (document.body.classList.contains('reviewing')) {
   const rows = Array.from(document.querySelectorAll('tbody tr[data-row-index]'));
   const save = document.getElementById('save-selection');
   const filters = document.querySelectorAll('[data-filter]');
   const format = new Intl.NumberFormat('ko-KR');
+  const editable = rows.filter(row => row.querySelector('.row-check'));
+  const menu = document.querySelector('.batch-menu');
+  const summary = menu.querySelector('summary');
+  const clearEdit = document.getElementById('clear-edit');
+  let anchor = null;
+
+  function mark(row, selected) {
+    row.classList.toggle('edit-selected', selected);
+    row.querySelector('.edit-date').setAttribute('aria-pressed', String(selected));
+  }
+
+  function updateEditing() {
+    const count = batchRows().length;
+    document.getElementById('edit-count').textContent = count + '건';
+    clearEdit.hidden = !count;
+    summary.setAttribute('aria-disabled', String(!count));
+    menu.querySelectorAll('button').forEach(button => { button.disabled = !count; });
+    if (!count) menu.open = false;
+  }
+
+  function clearSelection() {
+    editable.filter(row => row.classList.contains('edit-selected')).forEach(row => mark(row, false));
+    anchor = null;
+    updateEditing();
+  }
+
+  editable.forEach(row => row.classList.add('editable'));
+  document.querySelector('#preview-form tbody').addEventListener('click', event => {
+    const row = event.target.closest('tr.editable');
+    if (!row || row.hidden || event.target.closest('input,select,label,details,a,button:not(.edit-date)')) return;
+    if (event.target.closest('td') === row.cells[0]) return;
+    const additive = event.ctrlKey || event.metaKey;
+    const toggleOff = additive && row.classList.contains('edit-selected');
+    if (!additive) batchRows().forEach(item => mark(item, false));
+    if (event.shiftKey && anchor) {
+      const visible = editable.filter(item => !item.hidden);
+      const start = visible.indexOf(anchor);
+      const end = visible.indexOf(row);
+      visible.slice(Math.min(start, end), Math.max(start, end) + 1).forEach(item => mark(item, true));
+    } else {
+      mark(row, !toggleOff);
+      anchor = row;
+    }
+    updateEditing();
+  });
+  clearEdit.addEventListener('click', clearSelection);
+  summary.addEventListener('click', event => {
+    if (!batchRows().length) event.preventDefault();
+  });
+  updateEditing();
+
   function refresh() {
     const visible = rows.filter(row => !row.hidden).map(row => row.querySelector('.row-check')).filter(Boolean);
     const checked = visible.filter(box => box.checked).length;
     all.checked = visible.length > 0 && visible.length === checked;
     all.indeterminate = checked > 0 && checked < visible.length;
-    const selected = selectedRows();
+    const selected = checkedRows();
     const sums = {in: 0n, out: 0n};
     selected.forEach(row => {
       const direction = row.dataset.direction;
       if (direction in sums) sums[direction] += BigInt(row.dataset.amount);
     });
-    document.getElementById('totals').textContent = '선택 ' + selected.length + '건 · 입금 ' + format.format(sums.in) + '원 · 출금 ' + format.format(sums.out) + '원';
-    save.textContent = '선택 ' + selected.length + '건 저장';
+    document.getElementById('totals').textContent = '저장 대상 ' + selected.length + '건 · 입금 ' + format.format(sums.in) + '원 · 출금 ' + format.format(sums.out) + '원';
+    save.textContent = '체크한 ' + selected.length + '건 저장';
     save.disabled = !selected.length;
   }
   filters.forEach(button => button.addEventListener('click', () => {
+    if (button.getAttribute('aria-pressed') !== 'true') clearSelection();
     filters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
     rows.forEach(row => { row.hidden = button.dataset.filter !== 'all' && row.dataset.direction !== button.dataset.filter; });
     refresh();
@@ -133,7 +203,7 @@ if (document.body.classList.contains('reviewing')) {
   const batchCategory = document.getElementById('apply-category');
   batchCategory.addEventListener('click', () => {
     const category = document.getElementById('batch-category').value;
-    selectedRows().forEach(row => { row.querySelector('.row-category').value = category; });
+    batchRows().forEach(row => { row.querySelector('.row-category').value = category; });
   });
   refresh();
 }
