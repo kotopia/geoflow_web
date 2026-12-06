@@ -129,7 +129,7 @@ def org_options(request):
     return JsonResponse({
         "selected": selected_org,
         "options": [
-            {"id": str(item["id"]), "name": item["name"], "type": item.get("type") or "", "biz_no": item.get("biz_no") or ""}
+            {"id": str(item["id"]), "name": (item.get("label") or "").strip() or item["name"], "type": item.get("type") or "", "biz_no": item.get("biz_no") or ""}
             for item in org_units
         ],
     })

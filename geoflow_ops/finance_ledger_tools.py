@@ -21,7 +21,7 @@ def normalized(value):
 def rules_for(alias, org=""):
     with connections[alias].cursor() as cur:
         cur.execute("""
-            SELECT r.id, r.pattern, r.org_id::text AS org, o.name AS company, r.direction,
+            SELECT r.id, r.pattern, r.org_id::text AS org, COALESCE(NULLIF(trim(o.label),''),o.name) AS company, r.direction,
                 r.enabled, v.code, v.name AS category, r.office, r.contract_id::text AS contract_id,
                 c.name AS contract, r.partner_id::text AS partner_id, p.name AS partner,
                 (v.active AND (r.contract_id IS NULL OR c.org_unit_id=r.org_id)

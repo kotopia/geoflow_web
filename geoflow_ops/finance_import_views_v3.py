@@ -203,7 +203,8 @@ def _transaction_preview(alias, ws, mapping, header_row):
         description = record_detail or direct_description
         transfer_memo = str(_cell(row, mapping, "transfer_memo") or "").strip()
         counterparty_bank = str(_cell(row, mapping, "counterparty_bank") or "").strip()
-        memo_parts = [part for part in [transfer_memo] if part]
+        memo = str(_cell(row, mapping, "memo") or "").strip()
+        memo_parts = list(dict.fromkeys(part for part in (memo, transfer_memo) if part))
         if record_detail and direct_description and record_detail != direct_description:
             memo_parts.append(f"거래내용: {direct_description}")
         if counterparty_bank:

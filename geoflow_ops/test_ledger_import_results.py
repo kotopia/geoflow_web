@@ -34,3 +34,30 @@ class LedgerImportResultTests(SimpleTestCase):
             context = views.finance_section(request, "ledger")
             self.assertEqual(context["transactions"], rows)
             self.assertEqual(context["ledger"]["year"], 2025)
+
+
+class LedgerMemoTests(SimpleTestCase):
+    def test_memo_edit_checks_version_and_finance_access(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from . import finance_security_views as security
+
+        version = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        request = RequestFactory().post("/", {"version": version.isoformat(), "memo": "현장\n장비"})
+        request.user = SimpleNamespace(is_authenticated=True)
+        db = MagicMock()
+        cursor = db.cursor.return_value.__enter__.return_value
+        cursor.fetchone.side_effect = [(version,), None]
+        with (
+            patch.object(security, "_require_write", return_value="tenant") as access,
+            patch.object(security, "connections", {"tenant": db}),
+        ):
+            self.assertEqual(security.transaction_memo(request, "record").status_code, 200)
+            access.assert_called_once_with(request)
+            self.assertEqual(cursor.execute.call_args.args[1], ["현장\n장비", "record", version])
+            self.assertEqual(security.transaction_memo(request, "record").status_code, 409)
+            request.POST = {"memo": ""}
+            self.assertEqual(security.transaction_memo(request, "record").status_code, 400)
+            self.assertEqual(cursor.execute.call_count, 2)
