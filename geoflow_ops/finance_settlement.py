@@ -38,7 +38,7 @@ def source_record(cur, kind, pk, lock):
         ",s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id, "
         "COALESCE(p.name,s.source_partner_name) AS partner,o.name AS org"
         if kind == "invoice"
-        else ""
+        else ",s.description,s.office_common"
     )
     cur.execute(
         f"""SELECT s.id,s.{amount} AS amount,s.{direction} AS direction,s.{date} AS date,
@@ -69,7 +69,7 @@ def target_kind(alias, source_kind, direction):
 def candidates(cur, kind, source_kind, source):
     table, amount, date, key = TARGETS[kind]
     cur.execute(
-        f"""SELECT t.id,t.title,t.{date} AS date,c.name AS contract,p.name AS partner,
+        f"""SELECT t.id,t.title,t.contract_id,t.status,t.{date} AS date,c.name AS contract,p.name AS partner,
           t.is_deleted,t.{amount} AS total, COALESCE(a.amount,0) AS assigned,
           t.partner_id=%s AS partner_match,t.contract_id=%s AS contract_match,
           t.{amount}=%s AS amount_match,t.{date}=%s AS date_match
@@ -89,6 +89,50 @@ def candidates(cur, kind, source_kind, source):
         ],
     )
     return rows(cur)
+
+
+def recommend_documents(cur, alias, source, target, options):
+    direction = "sales" if target == "claim" else "purchase"
+    invoice_type = _semantic_code(alias, f"finance.value.invoice_type.{direction}", direction)
+    cancelled = _semantic_code(alias, "finance.value.invoice_status.cancelled", "cancelled")
+    cur.execute("""
+        SELECT i.id,i.written_date,i.total_amount,i.approval_no,c.name AS contract,
+               COALESCE(p.name,i.source_partner_name) AS partner,
+               i.contract_id=%s AS contract_match,i.partner_id=%s AS partner_match,
+               i.total_amount=%s AS amount_match
+        FROM fin.tax_invoices i LEFT JOIN ctr.contracts c ON c.id=i.contract_id
+        LEFT JOIN ctr.partners p ON p.id=i.partner_id
+        WHERE NOT i.is_deleted AND i.my_org_unit_id=%s AND i.invoice_type=%s
+          AND i.status IS DISTINCT FROM %s
+          AND (i.contract_id=%s OR i.partner_id=%s OR
+               (i.total_amount=%s AND abs(i.written_date-%s::date)<=60))
+        ORDER BY contract_match DESC NULLS LAST,partner_match DESC NULLS LAST,
+                 amount_match DESC,abs(i.written_date-%s::date),i.id LIMIT 5
+    """, [source["contract_id"],source["partner_id"],source["amount"],source["my_org_unit_id"],
+          invoice_type,cancelled,source["contract_id"],source["partner_id"],source["amount"],
+          source["date"],source["date"]])
+    invoices = rows(cur)
+    status = _semantic_code(alias, f"finance.value.{target}_status.cancelled", "cancelled")
+    matches = []
+    for item in options:
+        item["recommended"] = (not item["is_deleted"] and item["status"] != status
+                               and sum(bool(item[key]) for key in ("amount_match", "contract_match",
+                                                                    "partner_match", "date_match")) >= 2)
+        if item["recommended"] and item["contract_id"]:
+            matches.append(str(item["contract_id"]))
+    options.sort(key=lambda item: (not item["assigned"], not item["recommended"]))
+    if source["contract_id"] or source["office_common"]:
+        return [], invoices
+    cur.execute("""SELECT 1 FROM fin.transaction_parts WHERE transaction_id=%s
+                   UNION ALL SELECT 1 FROM fin.confirmed_links WHERE transaction_id=%s LIMIT 1""",
+                [source["id"],source["id"]])
+    if cur.fetchone():
+        return [], invoices
+    cur.execute("""SELECT id,code,name,client_id=%s AS partner_match,id=ANY(%s::uuid[]) AS document_match
+                   FROM ctr.contracts WHERE org_unit_id=%s AND (client_id=%s OR id=ANY(%s::uuid[]))
+                   ORDER BY document_match DESC,partner_match DESC NULLS LAST,code DESC LIMIT 5""",
+                [source["partner_id"],matches,source["my_org_unit_id"],source["partner_id"],matches])
+    return rows(cur), invoices
 
 
 def parse_allocations(post):
@@ -119,12 +163,24 @@ def reconcile(request, kind, record_id):
         if not target:
             return HttpResponseBadRequest("입출금 또는 매출·매입 구분을 확인하세요.")
         options = candidates(cur, target, kind, source)
+        contracts, invoices = [], []
+        if kind == "transaction":
+            contracts, invoices = recommend_documents(cur, alias, source, target, options)
         version = source["updated_at"].isoformat()
         if write:
             if version != request.POST.get("version"):
                 return HttpResponseBadRequest(
                     "자료가 변경되었습니다. 새로고침 후 다시 확인하세요."
                 )
+            if "accept_contract" in request.POST:
+                from .views_finance import _default_project_id
+
+                choice = request.POST["accept_contract"]
+                if choice not in {str(c["id"]) for c in contracts}:
+                    return HttpResponseBadRequest("추천 계약을 다시 확인하세요.")
+                cur.execute("""UPDATE fin.transactions SET contract_id=%s,project_id=%s,updated_at=now()
+                               WHERE id=%s""", [choice, _default_project_id(alias, choice), record_id])
+                return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
             try:
                 amounts = parse_allocations(request.POST)
             except ValueError:
@@ -190,6 +246,8 @@ def reconcile(request, kind, record_id):
             "kind": kind,
             "target": target,
             "options": options,
+            "recommended_contracts": contracts,
+            "recommended_invoices": invoices,
             "version": version,
             "assigned": sum(o["assigned"] for o in options),
             "can_write": can_edit_finance(request),
@@ -291,6 +349,10 @@ def save_record(request, alias, kind, save):
         if not records:
             raise Http404
         record = records[0]
+        if kind == "transaction":
+            cur.execute("SELECT 1 FROM fin.transaction_parts WHERE transaction_id=%s LIMIT 1", [pk])
+            if cur.fetchone():
+                return HttpResponseBadRequest("분할 거래는 금액 분할 화면에서 수정하세요.")
         cur.execute(f"SELECT 1 FROM fin.confirmed_links WHERE {key}=%s LIMIT 1", [pk])
         linked = bool(cur.fetchone())
         if is_source:

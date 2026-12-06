@@ -23,6 +23,7 @@ from .finance_import_views_v3 import (
 )
 from .finance_import_views_v4 import _choices
 from .finance_pages_v4 import SESSION_KEY
+from .finance_ledger_tools import apply_rules
 from .views_finance import _setting_options
 from .services.ledger_reporting import category_rules
 from .services.entity_access import require_tenant_context
@@ -151,6 +152,9 @@ def _commit_preview(alias, preview, selected, request):
                     errors[idx] = "계좌와 계약의 귀속회사가 다릅니다."
                     continue
                 org_id = contract_org or account_org or global_org
+                if row.get("rule_org") and row["rule_org"] != org_id:
+                    errors[idx] = "규칙의 귀속회사가 달라졌습니다. 해당 회사로 다시 미리보기 하세요."
+                    continue
                 if not org_id and import_type == "invoice":
                     org_id = str(payload.get("my_org_unit_id") or "")
                 if not org_id:
@@ -299,6 +303,8 @@ def finance_import(request):
         rows = _invoice_preview(alias, ws, mapping, detected_row, invoice_direction) if import_type == "invoice" else _transaction_preview(alias, ws, mapping, detected_row)
         org_units, contracts, partners, accounts = _choices(alias)
         rows = _apply_global_context(rows, import_type, org_id, account_id, contracts, accounts)
+        if import_type == "transaction":
+            apply_rules(alias, rows)
         matched = sorted(set(mapping).intersection(INVOICE_FIELDS if import_type == "invoice" else TRANSACTION_FIELDS))
         preview = {
             "tenant": alias,

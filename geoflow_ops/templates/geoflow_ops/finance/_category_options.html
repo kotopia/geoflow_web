@@ -1,0 +1,4 @@
+{% regroup categories by group as groups %}
+{% for group in groups %}<optgroup label="{{ group.grouper|default:'기타' }}">
+{% for v in group.list %}{% if v.active %}<option value="{{ v.code }}" {% if selected == v.code %}selected{% endif %}>{{ v.name }}</option>{% endif %}{% endfor %}
+</optgroup>{% endfor %}

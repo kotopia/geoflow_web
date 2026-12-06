@@ -339,6 +339,10 @@ def classify_transactions(request):
                        ORDER BY id FOR UPDATE""",[list(map(str,selected))])
         if {r[0] for r in cur.fetchall()} != selected:
             return HttpResponseBadRequest("거래가 변경되었습니다. 목록을 다시 확인하세요.")
+        cur.execute("SELECT 1 FROM fin.transaction_parts WHERE transaction_id=ANY(%s::uuid[]) LIMIT 1",
+                    [list(map(str, selected))])
+        if cur.fetchone():
+            return HttpResponseBadRequest("분할 거래는 금액 분할 화면에서 수정하세요.")
         cur.execute("UPDATE fin.transactions SET category_code=%s,updated_at=now() WHERE id=ANY(%s::uuid[])",
                     [category,list(map(str,selected))])
     return redirect("tenant:finance_ledger")
