@@ -15,6 +15,7 @@ from geoflow_ops.finance_pages_v4 import balance_totals
 TARGET = ("webgisapp", "0059_finance_settlement")
 LEDGER = ("webgisapp", "0062_ledger_attribution")
 TOOLS = ("webgisapp", "0064_ledger_tools")
+BUDGETS = ("webgisapp", "0066_contract_budgets")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -104,6 +105,13 @@ def verify_tools(connection):
     verify_ledger(connection)
 
 
+def verify_budgets(connection):
+    if BUDGETS not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Budget migration was not recorded")
+    with connection.cursor() as cur:
+        cur.execute("SELECT contract_id, supply, amounts, revision FROM fin.contract_budgets LIMIT 0")
+
+
 class Command(BaseCommand):
     help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
@@ -117,6 +125,8 @@ class Command(BaseCommand):
         self.activate(tenants, LEDGER, verify_ledger, options)
         if options["apply"] or all(LEDGER in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
             self.activate(tenants, TOOLS, verify_tools, options)
+            if all(TOOLS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+                self.activate(tenants, BUDGETS, verify_budgets, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]
