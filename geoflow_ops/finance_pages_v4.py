@@ -96,6 +96,7 @@ def finance_section(request, section="claims"):
     size = 30 if request.GET.get("size") == "30" else 15
     page = Paginator(listing[section], size).get_page(request.GET.get("page"))
     listing[section] = page.object_list
+    listing["transactions"] = listing.pop("ledger")
     query = request.GET.copy()
     query.pop("page", None)
     return render(request, "geoflow_ops/finance/finance_section.html", {
