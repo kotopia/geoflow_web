@@ -24,6 +24,9 @@
 </style></head><body class="gf-compact {% if import_type == 'transaction' %}ledger{% if preview %} reviewing{% endif %}{% endif %}"><div class="popup-wrap">
 {% if import_type != 'transaction' %}<div class="mb-3"><h4 class="mb-1">{% if import_type == 'invoice' %}세금계산서{% else %}입출금대장{% endif %} / Excel 가져오기</h4><div class="text-muted small">Excel을 미리 확인한 뒤 각 행의 계약·거래처를 연결하고 선택한 행만 저장합니다.</div></div>{% endif %}
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}{% endif %}
+{% if results %}<div class="d-flex gap-2 flex-wrap">
+{% for item in results %}<a class="btn btn-outline-primary btn-sm" target="_top" href="{% url 'tenant:finance_ledger' %}?org={{ item.org }}&amp;year={{ item.year }}&amp;batch={{ item.batch }}">
+{% for org in org_units %}{% if org.id == item.org %}{{ org.name }}{% endif %}{% endfor %} {{ item.year }}년 저장한 {{ item.count }}건 보기</a>{% endfor %}</div>{% endif %}
 {% if not import_complete %}
 {% if import_type == 'transaction' and preview %}
 <details class="settings"><summary><strong>{{ preview.file_name }}</strong>
@@ -48,6 +51,9 @@
 <button type="button" data-filter="all" aria-pressed="true">전체</button>
 <button type="button" data-filter="in" aria-pressed="false">입금</button>
 <button type="button" data-filter="out" aria-pressed="false">출금</button>
+<label class="ms-auto">계약·계좌로 확인되지 않는 행의 귀속회사
+<select name="fallback_org" class="form-select form-select-sm w-auto d-inline">
+<option value="">선택</option>{% for org in org_units %}<option value="{{ org.id }}" {% if preview.global_org_id == org.id %}selected{% endif %}>{{ org.name }} · {{ org.biz_no }}</option>{% endfor %}</select></label>
 </div>
 {% else %}{% include 'geoflow_ops/finance/_import_batch.html' %}{% endif %}
 <div class="table-responsive" style="max-height:52vh"><table class="table table-hover align-middle"><thead class="sticky-top bg-white"><tr><th><input type="checkbox" id="check-all" class="form-check-input"></th>{% if preview.import_type == 'transaction' %}<th>거래일시</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th>{% else %}<th>행</th><th>판정</th><th>일자</th>{% endif %}{% if preview.import_type == 'transaction' %}<th>귀속</th><th>분류</th>{% else %}<th>계약</th>{% endif %}<th>거래처</th>{% if preview.import_type == 'invoice' %}<th class="text-end">공급가액</th><th class="text-end">세액</th><th class="text-end">합계</th>{% endif %}<th>{% if preview.import_type == 'transaction' %}상태{% else %}확인사항{% endif %}</th></tr></thead><tbody>
@@ -59,7 +65,7 @@
 {% if preview.import_type == 'transaction' %}<td><select aria-label="분류" class="form-select form-select-sm row-category" name="row_category_{{ r.index }}">
 <option value="">미분류</option>{% for v in categories %}<option value="{{ v.code }}" {% if r.payload.category_code == v.code %}selected{% endif %}>{{ v.name }}</option>{% endfor %}</select></td>{% endif %}
 <td><input type="text" class="form-control form-control-sm row-partner-label row-map-input" list="finance-partner-list" data-source-name="{{ r.payload.source_partner_name }}" value="{% if r.payload.partner_id %}{{ r.display.partner|default:'' }}{% endif %}" placeholder="거래처 검색"><input type="hidden" class="row-partner-id" name="row_partner_{{ r.index }}" value="{{ r.payload.partner_id }}"></td>{% if preview.import_type == 'invoice' %}<td class="text-end">{{ r.display.supply|intcomma }}</td><td class="text-end">{{ r.display.vat|intcomma }}</td><td class="text-end">{{ r.display.total|intcomma }}</td>{% endif %}{% if preview.import_type == 'transaction' %}<td>
-{% if r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
+{% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
 <output id="totals" aria-live="polite"></output>
@@ -131,5 +137,6 @@ if (document.body.classList.contains('reviewing')) {
   });
   refresh();
 }
-{% if import_complete %}if(window.parent&&window.parent!==window){window.parent.postMessage({type:'finance-import-complete'},window.location.origin);}{% endif %}
+{% if results %}if(window.parent!==window)window.parent.postMessage({type:'finance-import-saved'},window.location.origin);
+{% elif import_complete %}if(window.parent&&window.parent!==window){window.parent.postMessage({type:'finance-import-complete'},window.location.origin);}{% endif %}
 })();</script></body></html>

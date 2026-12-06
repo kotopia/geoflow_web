@@ -88,6 +88,10 @@ def finance_section(request, section="claims"):
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
         )
         ledger["rules"] = rules
+        batch = request.GET.get("batch")
+        if batch:
+            ledger["batch"] = batch
+            transactions = [row for row in transactions if row["batch"] == batch]
     listing = {"claims":claims, "payments":payments, "ledger":transactions, "invoices":invoices}
     size = 30 if request.GET.get("size") == "30" else 15
     page = Paginator(listing[section], size).get_page(request.GET.get("page"))

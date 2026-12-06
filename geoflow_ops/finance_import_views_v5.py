@@ -22,6 +22,7 @@ from .finance_import_views_v3 import (
     _transaction_preview,
 )
 from .finance_import_views_v4 import _choices
+from .finance_pages_v4 import SESSION_KEY
 from .views_finance import _setting_options
 from .services.entity_access import require_tenant_context
 from .services.finance_access import can_edit_finance, can_view_finance
@@ -93,11 +94,18 @@ def _valid_partner(alias, partner_id):
 def _commit_preview(alias, preview, selected, request):
     batch_id = str(uuid4())
     created = 0
-    skipped = 0
+    errors = {}
+    saved = {}
     import_type = preview.get("import_type") or "invoice"
     global_org = str(preview.get("global_org_id") or "")
     global_account = str(preview.get("global_account_id") or "")
     categories = {v["code"] for v in _setting_options(alias, "finance.transaction_category")} if import_type == "transaction" else set()
+
+    if import_type == "transaction":
+        global_org = request.POST.get("fallback_org", global_org)
+        if global_org and global_org not in {org["id"] for org in _choices(alias)[0]}:
+            global_org = ""
+        preview["global_org_id"] = global_org
 
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:
@@ -117,16 +125,20 @@ def _commit_preview(alias, preview, selected, request):
                     posted_partner = request.POST.get(f"row_partner_{idx}", payload.get("partner_id") or "")
                     payload["partner_id"] = posted_partner
                     category = request.POST.get(f"row_category_{idx}", payload.get("category_code") or "")
-                    if (category and category not in categories) or (posted_contract and not _uuid(posted_contract)) or (posted_partner and not _uuid(posted_partner)):
-                        skipped += 1
+                    row["payload"].update(contract_id=target, partner_id=posted_partner, category_code=category)
+                    if category and category not in categories:
+                        errors[idx] = "분류를 다시 선택하세요."
+                        continue
+                    if (posted_contract and not _uuid(posted_contract)) or (posted_partner and not _uuid(posted_partner)):
+                        errors[idx] = "귀속 또는 거래처를 다시 선택하세요."
                         continue
                     payload["category_code"] = category
                 contract = _lookup_contract(alias, posted_contract) if posted_contract else _lookup_contract(alias, payload.get("contract_id"))
                 if posted_contract and not contract:
-                    skipped += 1
+                    errors[idx] = "계약을 다시 선택하세요."
                     continue
                 if posted_partner and not _valid_partner(alias, posted_partner):
-                    skipped += 1
+                    errors[idx] = "거래처를 다시 선택하세요."
                     continue
 
                 contract_id = contract["id"] if contract else ""
@@ -135,13 +147,13 @@ def _commit_preview(alias, preview, selected, request):
                 contract_org = (contract or {}).get("org_unit_id") or ""
                 account_org = _lookup_account_org(alias, account_id)
                 if contract_org and account_org and contract_org != account_org:
-                    skipped += 1
+                    errors[idx] = "계좌와 계약의 귀속회사가 다릅니다."
                     continue
                 org_id = contract_org or account_org or global_org
                 if not org_id and import_type == "invoice":
                     org_id = str(payload.get("my_org_unit_id") or "")
                 if not org_id:
-                    skipped += 1
+                    errors[idx] = "귀속회사를 선택하세요."
                     continue
 
                 payload["contract_id"] = contract_id
@@ -185,8 +197,10 @@ def _commit_preview(alias, preview, selected, request):
                          payload.get("evidence_type", ""), payload.get("memo", ""), _actor(request), payload.get("source_partner_name", ""),
                          payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id],
                     )
+                    key = (org_id, payload["transaction_date"][:4])
+                    saved[key] = saved.get(key, 0) + 1
                 created += 1
-    return created, skipped
+    return created, errors, batch_id, saved
 
 
 def _render(request, alias, **ctx):
@@ -195,7 +209,14 @@ def _render(request, alias, **ctx):
     ctx.setdefault("import_type", _valid_import_type(request.GET.get("import_type") or request.POST.get("import_type") or "invoice"))
     ctx.setdefault("invoice_direction", "auto")
     ctx.setdefault("header_row", "")
-    ctx.setdefault("default_org_unit_id", "")
+    if ctx["import_type"] == "transaction":
+        current = request.session.get(SESSION_KEY)
+        default = next((org["id"] for org in org_units if org["id"] == current), "")
+        if len(org_units) == 1:
+            default = org_units[0]["id"]
+        ctx.setdefault("default_org_unit_id", default)
+    else:
+        ctx.setdefault("default_org_unit_id", "")
     ctx.setdefault("default_account_id", "")
     if ctx.get("preview") and ctx["import_type"] == "transaction":
         ctx["categories"] = _setting_options(alias, "finance.transaction_category")
@@ -225,7 +246,33 @@ def finance_import(request):
         if not preview or not selected:
             messages.warning(request, "저장할 행을 선택해 주세요.")
             return _render(request, alias, can_write=can_write, preview=preview or None, import_type=import_type)
-        created, skipped = _commit_preview(alias, preview, selected, request)
+        if preview.get("tenant") != alias or preview["import_type"] != import_type:
+            messages.warning(request, "회사 또는 가져오기 유형이 변경되었습니다. 다시 미리보기 하세요.")
+            return _render(request, alias, can_write=can_write, import_type=import_type)
+        created, errors, batch_id, saved = _commit_preview(alias, preview, selected, request)
+        skipped = len(errors)
+        if import_type == "transaction":
+            results = preview.setdefault("results", [])
+            for (org, year), count in saved.items():
+                results.append(dict(org=org, year=year, count=count, batch=batch_id))
+            if skipped:
+                pending = []
+                for row in preview["rows"]:
+                    idx = str(row["index"])
+                    if idx in selected and idx not in errors:
+                        continue
+                    row["default_selected"] = idx in errors
+                    row["save_error"] = errors.get(idx, "")
+                    pending.append(row)
+                preview["rows"] = pending
+                request.session["finance_import_preview"] = preview
+                messages.warning(request, f"{created}건 저장 · {skipped}건 미저장. 표시된 행을 수정하고 다시 저장하세요.")
+                return _render(request, alias, can_write=True, preview=preview, import_type=import_type,
+                               default_org_unit_id=preview["global_org_id"], default_account_id=preview["global_account_id"],
+                               header_row=preview["header_row"], results=results)
+            request.session.pop("finance_import_preview", None)
+            messages.success(request, f"총 {sum(item['count'] for item in results)}건을 저장했습니다.")
+            return _render(request, alias, can_write=True, import_type=import_type, import_complete=True, results=results)
         request.session.pop("finance_import_preview", None)
         if created:
             messages.success(request, f"선택한 {created}건을 Finance에 저장했습니다.")
@@ -253,6 +300,7 @@ def finance_import(request):
         rows = _apply_global_context(rows, import_type, org_id, account_id, contracts, accounts)
         matched = sorted(set(mapping).intersection(INVOICE_FIELDS if import_type == "invoice" else TRANSACTION_FIELDS))
         preview = {
+            "tenant": alias,
             "import_type": import_type,
             "invoice_direction": invoice_direction,
             "header_row": detected_row,

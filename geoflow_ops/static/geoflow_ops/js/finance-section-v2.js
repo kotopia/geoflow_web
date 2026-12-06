@@ -111,7 +111,14 @@
     document.querySelectorAll("[data-fin-attachment-upload]").forEach(function(b){b.addEventListener("click",function(){var p=b.closest("[data-fin-attachment-panel]");uploadAttachment(p).catch(function(e){var s=p.querySelector("[data-fin-attachment-status]");if(s)s.textContent=e.message||"업로드 실패";});});});
     document.querySelectorAll("[data-fin-attachment-download]").forEach(function(b){b.addEventListener("click",function(){downloadAttachment(b.closest("[data-fin-attachment-panel]"));});});
     document.querySelectorAll("[data-fin-import-open]").forEach(function(b){b.addEventListener("click",function(){var f=document.querySelector("[data-fin-import-frame]");if(f)f.src=window.location.origin+"/finance/import/?modal=1&import_type="+encodeURIComponent(b.dataset.importType||"transaction");});});
-    window.addEventListener("message",function(event){if(event&&event.origin===window.location.origin&&event.data&&event.data.type==="finance-import-complete")window.location.reload();});
+    window.addEventListener("message", function(event) {
+      const frame = document.querySelector("[data-fin-import-frame]");
+      if (!frame || event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
+      if (event.data?.type === "finance-import-complete") window.location.reload();
+      if (event.data?.type === "finance-import-saved") {
+        frame.closest(".modal").addEventListener("hidden.bs.modal", () => window.location.reload(), {once:true});
+      }
+    });
     injectDeleteButtons();
     applyRefLabels();
   });

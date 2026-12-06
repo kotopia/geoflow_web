@@ -55,7 +55,7 @@
 <span>{{ page.number }} / {{ page.paginator.num_pages }} · {{ page.paginator.count }}건</span>
 {% if page.has_next %}<a href="?{{ query }}&amp;page={{ page.next_page_number }}">다음</a>{% endif %}
 <form method="get">{% if outstanding %}<input type="hidden" name="outstanding" value="1">{% endif %}
-{% if ledger %}<input type="hidden" name="year" value="{{ ledger.year|stringformat:'d' }}"><input type="hidden" name="attribution" value="{{ ledger.attribution }}">{% endif %}
+{% if ledger.batch %}<input type="hidden" name="batch" value="{{ ledger.batch }}">{% endif %}{% if ledger %}<input type="hidden" name="year" value="{{ ledger.year|stringformat:'d' }}"><input type="hidden" name="attribution" value="{{ ledger.attribution }}">{% endif %}
 <select name="size" aria-label="페이지당 건수" onchange="this.form.submit()"><option value="15">15개씩</option><option value="30" {% if page.paginator.per_page == 30 %}selected{% endif %}>30개씩</option></select></form></nav>
 {% if can_write %}
 
@@ -70,4 +70,4 @@
 
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=ledger-attribution"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=ledger-results"></script>{% endblock %}

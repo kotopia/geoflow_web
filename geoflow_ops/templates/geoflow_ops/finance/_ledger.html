@@ -17,6 +17,8 @@
     <span>집계 제외 {{ ledger.totals.excluded }}건</span><span>미분류 {{ ledger.totals.unclassified }}건</span>
     {% if ledger.totals.unmapped %}<span>집계 기준 미지정 {{ ledger.totals.unmapped }}건</span>{% endif %}</div>
 </section>
+{% if ledger.batch %}<div class="alert alert-info py-2">목록에는 이번에 저장한 {{ page.paginator.count }}건만 표시합니다. 위 합계는 선택 연도 전체 기준입니다.
+<a href="?year={{ ledger.year|stringformat:'d' }}">연간 목록 보기</a></div>{% endif %}
 {% if can_hard_delete %}<details class="mb-2"><summary>분류별 연간 집계 설정</summary>
   {% for v in ledger.rules %}<form method="post" action="{% url 'tenant:finance_category_reporting' %}" class="d-flex align-items-center gap-2 my-1">{% csrf_token %}
     <input type="hidden" name="category" value="{{ v.id }}"><label>{{ v.name }}
