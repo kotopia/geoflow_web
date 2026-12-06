@@ -1,0 +1,10 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'geoflow_ops/css/finance-overview.css' %}">
+<nav class="fin-nav" aria-label="파이낸스">
+<a {% if finance_section == 'overview' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_overview' %}">경영 현황</a>
+<a {% if finance_section == 'claims' or finance_section == 'payments' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_claims' %}">청구/지급</a>
+<a {% if finance_section == 'invoices' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_invoices' %}">세금계산서</a>
+<a {% if finance_section == 'ledger' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_ledger' %}">입출금대장</a>
+<a {% if finance_section == 'settings' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_settings' %}">계좌·카드</a>
+<a href="{% url 'tenant:finance_trash' %}">삭제함</a>
+</nav>

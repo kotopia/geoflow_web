@@ -1,0 +1,7 @@
+{% load humanize %}
+{% for r in entries %}
+<a class="fin-line" href="{% if r.kind == 'claim' %}{% url 'tenant:finance_claim_detail' r.id %}{% else %}{% url 'tenant:finance_payments' %}?id={{ r.id }}{% endif %}">
+<div class="text-truncate" style="max-width:62%">{{ r.name|default:r.title }}<small>{{ r.partner|default:"—" }} · {{ r.due|date:"Y.m.d"|default:"일정 미정" }}</small></div>
+<div class="text-end">{% if r.kind == 'claim' %}<span class="text-primary">수금</span>{% else %}지급{% endif %} {{ r.balance|intcomma }}원
+{% if r.due %}<small {% if r.days < 0 %}class="text-danger"{% endif %}>{% if r.days < 0 %}기한 경과 {{ r.days|stringformat:"d"|cut:"-" }}일{% elif r.days == 0 %}오늘{% else %}D-{{ r.days }}{% endif %}</small>{% endif %}</div></a>
+{% empty %}<p class="text-muted">남은 정산 일정이 없습니다.</p>{% endfor %}

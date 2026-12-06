@@ -1,0 +1,43 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load humanize static %}
+{% block title %}{{ c.name }} · 파이낸스 | GeoFlow{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'geoflow_ops/css/finance-overview.css' %}">
+<nav class="mb-2 small"><a href="{% url 'tenant:contract_list' %}">계약관리</a> / 계약 상세 / 파이낸스</nav>
+<div class="fin-head"><div class="d-flex gap-3 align-items-center"><a class="h3 mb-0" href="{% url 'tenant:contract_detail' c.id %}">계약 상세</a><span class="btn btn-primary btn-sm" aria-current="page">파이낸스</span></div>
+<a href="{% url 'tenant:contract_detail' c.id %}">계약 상세로 돌아가기</a></div>
+<h1 class="h4 mb-3">{{ c.name }} <small class="text-muted">{{ c.client|default:"" }}</small></h1>
+<div class="fin-kpis">
+<a href="?tab=claim">누적 청구액<strong>{{ c.billed|intcomma }}원</strong><small>계약금액 {{ c.amount|default_if_none:"—"|intcomma }}원</small></a>
+<a href="?tab=claim">누적 수금액<strong class="text-primary">{{ c.received|intcomma }}원</strong><small>청구 대비 {% if c.billed %}{{ c.rate }}%{% else %}—{% endif %}</small></a>
+<a href="?tab=claim">미수금<strong class="text-danger">{{ c.remaining|intcomma }}원</strong><small>미청구 {{ c.unbilled|default_if_none:"—"|intcomma }}원</small></a>
+<a href="?tab=payment">미지급금<strong>{{ c.payable|intcomma }}원</strong><small>누적 지급 {{ c.paid|intcomma }}원</small></a>
+</div>
+<nav class="fin-nav" aria-label="계약별 파이낸스">
+<a href="?tab=claim" {% if tab == 'claim' %}aria-current="page"{% endif %}>청구·수금</a>
+<a href="?tab=payment" {% if tab == 'payment' %}aria-current="page"{% endif %}>지급</a>
+<a href="?tab=ledger" {% if tab == 'ledger' %}aria-current="page"{% endif %}>입출금</a>
+<a href="?tab=budget" {% if tab == 'budget' %}aria-current="page"{% endif %}>예산·손익</a></nav>
+{% if tab == 'budget' %}
+<div class="fin-pair"><div class="fin-box"><h2>예상 계약이익</h2>
+{% if c.revision %}<div class="h2 my-3 text-primary">{{ c.profit|intcomma }}원 · {{ c.margin }}%</div>공급가액 {{ c.supply|intcomma }}원 − 실행예산 {{ c.budget|intcomma }}원{% else %}<p class="mt-3">공급가액과 실행예산을 등록하면 이익률이 표시됩니다.</p>{% endif %}</div>
+<div class="fin-box"><div class="fin-head"><h2>계약 귀속 순경비</h2><a href="{% url 'tenant:finance_overview' %}?view=people&org=all&contract={{ c.id }}">인건비 배부안 ›</a></div>
+<p class="h3">{{ c.spent|intcomma }}원</p>{% if c.revision %}잔여 예산 {{ c.left|intcomma }}원{% endif %}</div></div>
+<form method="post" class="fin-box">{% csrf_token %}<input type="hidden" name="revision" value="{{ c.revision|default:0|stringformat:'d' }}">
+<div class="fin-head"><h2>실행예산과 순경비</h2>
+{% if ready and can_write %}<label>공급가액 <input type="number" min="1" required name="supply" value="{{ c.supply|stringformat:'d' }}" class="form-control form-control-sm d-inline w-auto"> 원</label>
+<button class="btn btn-sm btn-primary">예산 저장</button>{% elif not ready %}예산 저장 설정을 확인하세요.{% endif %}</div>
+<p class="small text-muted">계약 전체 기간 · 공급가액과 예산은 부가세 제외로 입력하세요. 통장 순경비는 경비 출금에서 환급을 차감하며 부가세가 포함될 수 있습니다. 미분류·사무실 공통·인건비 배부안은 제외됩니다.</p>
+<div class="table-responsive"><table class="table text-end"><thead><tr><th class="text-start">분류</th><th>실행예산</th><th>순경비</th><th>잔여 예산</th><th>집행률</th></tr></thead>
+<tbody>{% for r in lines %}<tr><td class="text-start">{{ r.group }} · {{ r.name }}{% if r.treatment != 'expense' %} (집계 제외){% endif %}</td><td>{% if ready and can_write %}<input class="form-control form-control-sm ms-auto w-auto" aria-label="{{ r.name }} 예산" type="number" required min="0" name="cost_{{ r.id }}" value="{{ r.amount|stringformat:'d' }}">{% else %}{{ r.amount|intcomma }}{% endif %}</td><td>{{ r.spent|intcomma }}</td><td {% if r.left < 0 %}class="text-danger"{% endif %}>{{ r.left|intcomma }}</td><td>{% if r.amount %}{{ r.percent }}%{% else %}—{% endif %}</td></tr>{% empty %}<tr><td colspan="5">경비 분류가 없습니다.</td></tr>{% endfor %}</tbody></table></div></form>
+{% elif tab == 'ledger' %}
+<section class="fin-box"><div class="fin-head"><h2>계약 귀속 거래 · 전체 기간</h2><a href="{% url 'tenant:finance_ledger' %}?attribution={{ c.id }}&org=all">올해 입출금대장 ›</a></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>거래일</th><th>적요</th><th>거래처</th><th class="text-end">입금</th><th class="text-end">출금</th><th>메모</th></tr></thead>
+<tbody>{% for r in transactions %}<tr><td>{{ r.date|date:"Y-m-d" }}</td><td><a href="{% url 'tenant:finance_reconcile' 'transaction' r.id %}">{{ r.description|default:"거래 확인" }}</a>{% if r.line %} · 분할{% endif %}</td><td>{{ r.partner }}</td><td class="text-end text-primary">{% if r.type == incoming %}{{ r.amount|intcomma }}{% else %}—{% endif %}</td><td class="text-end">{% if r.type == outgoing %}{{ r.amount|intcomma }}{% else %}—{% endif %}</td><td>{{ r.memo }}</td></tr>{% empty %}<tr><td colspan="6">귀속된 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+{% else %}
+<section class="fin-box"><div class="fin-head">{% if tab == 'claim' %}<h2>회차별 청구와 수금</h2>{% if can_write %}<a class="btn btn-primary btn-sm" href="{% url 'tenant:finance_claim_create' %}?contract={{ c.id }}">청구 등록</a>{% endif %}
+{% else %}<h2>지급 내역</h2>{% if can_write %}<a class="btn btn-primary btn-sm" href="{% url 'tenant:finance_payments' %}?contract={{ c.id }}">지급 등록</a>{% endif %}{% endif %}</div>
+<div class="table-responsive"><table class="table text-end"><thead><tr><th class="text-start">일자</th><th class="text-start">내역</th><th class="text-start">거래처</th><th>예정일</th><th>요청액</th><th>정산액</th><th>잔액</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td class="text-start">{{ r.issued|date:"Y-m-d" }}</td><td class="text-start"><a href="{% if tab == 'claim' %}{% url 'tenant:finance_claim_detail' r.id %}{% else %}{% url 'tenant:finance_payments' %}?org=all&id={{ r.id }}{% endif %}">{{ r.title|default:"상세 보기" }}</a></td><td class="text-start">{{ r.partner|default:"—" }}</td><td>{{ r.due|date:"Y-m-d"|default:"미정" }}</td><td>{{ r.total|intcomma }}</td><td class="text-primary">{{ r.settled|intcomma }}</td><td>{{ r.balance|intcomma }}</td></tr>{% empty %}<tr><td colspan="7" class="text-center">등록된 내역이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}

@@ -23,6 +23,8 @@
         </ol>
       </nav>
       <div class="gf-detail-heading"><h1 class="h3 mb-0">계약 상세</h1>
+        {% has_perm "finance.view" as finance_can_view %}
+        {% if obj and not edit_mode and finance_can_view and service_menus.finance %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:contract_finance' obj.id %}">파이낸스</a>{% endif %}
         {% if obj and not edit_mode %}{% include "geoflow_ops/_workflow_progress.html" with wf=wf only %}{% endif %}
       </div>
     </div>

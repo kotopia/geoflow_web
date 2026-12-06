@@ -7,9 +7,11 @@ from .views_home_security import tenant_home
 
 app_name = "tenant"
 
-from . import finance_settlement, finance_ledger_tools
+from . import finance_settlement, finance_ledger_tools, finance_overview
 
 urlpatterns = [
+    path("finance/overview/", finance_overview.overview, name="finance_overview"),
+    path("contracts/<uuid:contract_id>/finance/", finance_overview.contract_finance, name="contract_finance"),
     path("finance/ledger/<uuid:record_id>/memo/", finance_security_views.transaction_memo, name="finance_transaction_memo"),
     path("finance/ledger/rules/", finance_ledger_tools.rule_save, name="finance_rule_save"),
     path("finance/ledger/<uuid:record_id>/split/", finance_ledger_tools.split_transaction, name="finance_split"),

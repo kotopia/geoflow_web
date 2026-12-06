@@ -1,0 +1,25 @@
+.fin-nav{display:flex;gap:1.4rem;overflow:auto;white-space:nowrap;border-bottom:1px solid #dce2ec;margin-bottom:1rem}
+.fin-nav a{color:#52627a;padding:.65rem .1rem;border-bottom:3px solid transparent;text-decoration:none}
+.fin-nav a:hover,.fin-nav [aria-current]{color:#365cad;border-color:currentColor;font-weight:600}
+.fin-kpis,.fin-pair{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem;margin-bottom:1rem}
+.fin-pair{grid-template-columns:1.55fr 1fr}
+.fin-box,.fin-kpis>*{background:white;border-radius:5px;box-shadow:0 1px 5px #18326810;padding:1.15rem;min-width:0}
+.fin-kpis>*{display:grid;gap:.4rem;color:#53657c;text-decoration:none;border:1px solid transparent}
+.fin-kpis a:hover{border-color:#759bf0;text-decoration:none}
+.fin-kpis strong{font-size:clamp(1.1rem,1.6vw,1.65rem);color:#22314a;overflow-wrap:anywhere}
+.fin-box h2,.fin-head h2{font-size:1rem;font-weight:600;margin:0}
+.fin-head,.fin-line{display:flex;gap:.7rem;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.fin-head{margin-bottom:1rem}
+.fin-line{border-top:1px solid #edf0f5;padding:.8rem 0;color:#344257}
+.fin-line small{display:block;color:#687991}
+.fin-chart{display:flex;justify-content:space-between;text-align:center;margin:0 -1rem;font-size:.8rem}
+.fin-box table{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fin-box td,.fin-box th{vertical-align:middle}
+.fin-box input[type=number]{min-width:7rem;text-align:right}
+.fin-box .table tbody tr:hover,[data-fin-row]:hover{background:#f4f8ff}
+[data-fin-row]{cursor:pointer}
+.fin-drawer{margin:0 0 0 auto;height:100%;max-height:100%;width:min(440px,100%);border:0;padding:1.6rem;color:#273951;box-shadow:-4px 0 24px #12244418}
+.fin-drawer::backdrop{background:#16274544}
+.fin-drawer dd{white-space:pre-line;overflow-wrap:anywhere}
+@media(max-width:1050px){.fin-pair{grid-template-columns:1fr}.fin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.fin-kpis{gap:.4rem}.fin-kpis>*{padding:.6rem}.fin-nav{gap:1rem}}

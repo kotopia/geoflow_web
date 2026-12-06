@@ -395,6 +395,10 @@ def claim_detail(request, record_id=None):
         orgs, contracts, partners, _, _ = _master_data(alias)
         context.update(org_units=orgs,contracts=contracts,partners=partners)
     if record_id is None:
+        for c in context["contracts"]:
+            if c["id"] == request.GET.get("contract"):
+                context["claim"] = dict(contract_id=c["id"], partner_id=c["client_id"], my_org_unit_id=c["org_unit_id"])
+                break
         return render(request,"geoflow_ops/finance/claim_detail.html",context)
     with connections[alias].cursor() as cur:
         cur.execute(

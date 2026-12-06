@@ -1,10 +1,13 @@
 {% extends "geoflow_ops/base_tenant.html" %}
 {% load humanize static %}
 {% block content %}
+{% include "geoflow_ops/finance/_nav.html" with finance_section="claims" %}
 <a href="{% url 'tenant:finance_claims' %}">청구 목록</a>
 <h1 class="h3 mt-3">{% if id %}{{ claim.contract }} · {{ type_label|default:"청구" }}{% if claim.claim_type == progress_code and claim.installment %} {{ claim.installment }}차{% endif %}{% else %}청구 등록{% endif %}</h1>
 {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
-{% if can_write %}{% include "geoflow_ops/finance/claim_form.html" %}{% endif %}
+{% if can_write %}<div class="fin-pair">{% include "geoflow_ops/finance/claim_form.html" %}
+<aside class="fin-box align-self-start"><h2 class="mb-3">청구 미리보기</h2><dl data-claim-preview></dl><small>저장 후 청구서와 거래명세서를 발급할 수 있습니다.</small></aside></div>
+<script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>{% endif %}
 {% if id %}
 <div class="card"><div class="card-body"><div class="row">
 <div class="col"><small>청구액</small><div>{{ claim.total_amount|intcomma }}원</div></div>
