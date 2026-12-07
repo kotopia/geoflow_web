@@ -76,15 +76,17 @@ class OverviewTests(SimpleTestCase):
                 'end_date': self.today, 'days_left': 0, 'status_label': '수행',
             })
 
-    def test_deadline_summary_requires_contract_permission_or_tenant_admin_role(self):
+    def test_deadline_summary_requires_contract_permission_or_summary_role(self):
         request = RequestFactory().get('/')
         for role in ['tenant_admin', 'tenant_administrator', 'tenant-admin',
-                     'manager', 'project_admin', 'project_coordinator', 'worker',
+                     'manager', 'project_admin', 'project_manager', 'projectmanager', 'pm',
+                     'project_coordinator', 'project_leader', 'worker',
                      'viewer', 'guest', 'central_admin', 'super_admin', '']:
             with self.subTest(role=role):
                 request.session = {'gf_roles': [role]}
                 self.assertEqual(can_view_ending_contracts(request), role in {
-                    'tenant_admin', 'tenant_administrator', 'tenant-admin'})
+                    'tenant_admin', 'tenant_administrator', 'tenant-admin',
+                    'project_admin', 'project_manager', 'projectmanager', 'pm'})
         request.session = {'gf_roles': ['tenant_admin']}
         request._gf_roles_cache = set()
         self.assertFalse(can_view_ending_contracts(request))
@@ -92,62 +94,68 @@ class OverviewTests(SimpleTestCase):
         self.assertTrue(can_view_ending_contracts(request))
 
     def test_admin_deadlines_use_current_tenant_and_expose_only_summary_fields(self):
-        request = RequestFactory().get('/', {'ending_days': '50', 'tenant': 'other_tenant'})
-        request.session = {'gf_roles': ['tenant_admin'], 'tenant_db_alias': 'tenant_a'}
-        request.user = Row(is_authenticated=True)
-        contracts = [Row(id=i, pk=i, name=f'계약 {i}', end_date=self.today,
-                         client=Row(name='발주처'), org_unit=Row(label='본사', name='회사'),
-                         amount='PRIVATE', attachments='PRIVATE') for i in range(7)]
-        states = {str(c.id): {'major_label': '수행', 'is_complete': False} for c in contracts}
-        states['0'] = {'major_label': '완료', 'is_complete': True}
-        with patch('geoflow_ops.services.entity_access.current_db_alias', return_value='tenant_a'), \
-             patch.object(views_dashboard, 'visible_projects') as projects, \
-             patch.object(views_dashboard, 'Contract') as model, \
-             patch.object(views_dashboard, 'workflow_map', return_value=states), \
-             patch.object(views_dashboard.timezone, 'localdate', return_value=self.today), \
-             patch.object(views_dashboard, 'render', side_effect=lambda req, template, ctx: ctx):
-            projects.return_value.only.return_value = []
-            query = model.objects.using.return_value
-            query.filter.return_value.select_related.return_value.only.return_value = contracts
-            ctx = views_dashboard.tenant_dashboard(request)
-            model.objects.using.assert_called_once_with('tenant_a')
-            query.filter.assert_called_once_with(end_date__range=(self.today, self.today + timedelta(days=50)))
-            self.assertTrue(ctx['can_view_ending_contracts'])
-            self.assertFalse(ctx['can_view_contracts'])
-            self.assertEqual(ctx['cards'], [])
-            self.assertEqual(ctx['ending_count'], 6)
-            self.assertEqual([row['id'] for row in ctx['ending_rows']], [1, 2, 3, 4, 5])
-            self.assertEqual(set(ctx['ending_rows'][0]), {
-                'id', 'name', 'client', 'company', 'status_label', 'end_date', 'days_left'})
-            self.assertNotIn('PRIVATE', str(ctx))
-            self.assertNotIn('contracts.view', request.session.get('gf_perms', []))
+        for role in ['tenant_admin', 'project_admin', 'project_manager', 'projectmanager', 'pm']:
+            with self.subTest(role=role):
+                request = RequestFactory().get('/', {'ending_days': '50', 'tenant': 'other_tenant'})
+                request.session = {'gf_roles': [role], 'tenant_db_alias': 'tenant_a'}
+                request.user = Row(is_authenticated=True)
+                contracts = [Row(id=i, pk=i, name=f'계약 {i}', end_date=self.today,
+                                 client=Row(name='발주처'), org_unit=Row(label='본사', name='회사'),
+                                 amount='PRIVATE', attachments='PRIVATE') for i in range(7)]
+                states = {str(c.id): {'major_label': '수행', 'is_complete': False} for c in contracts}
+                states['0'] = {'major_label': '완료', 'is_complete': True}
+                with patch('geoflow_ops.services.entity_access.current_db_alias', return_value='tenant_a'), \
+                     patch.object(views_dashboard, 'visible_projects') as projects, \
+                     patch.object(views_dashboard, 'Contract') as model, \
+                     patch.object(views_dashboard, 'workflow_map', return_value=states), \
+                     patch.object(views_dashboard.timezone, 'localdate', return_value=self.today), \
+                     patch.object(views_dashboard, 'render', side_effect=lambda req, template, ctx: ctx):
+                    projects.return_value.only.return_value = []
+                    query = model.objects.using.return_value
+                    query.filter.return_value.select_related.return_value.only.return_value = contracts
+                    ctx = views_dashboard.tenant_dashboard(request)
+                    model.objects.using.assert_called_once_with('tenant_a')
+                    query.filter.assert_called_once_with(end_date__range=(self.today, self.today + timedelta(days=50)))
+                    self.assertTrue(ctx['can_view_ending_contracts'])
+                    self.assertFalse(ctx['can_view_contracts'])
+                    self.assertEqual(ctx['cards'], [])
+                    self.assertEqual(ctx['ending_count'], 6)
+                    self.assertEqual([row['id'] for row in ctx['ending_rows']], [1, 2, 3, 4, 5])
+                    self.assertEqual(set(ctx['ending_rows'][0]), {
+                        'id', 'name', 'client', 'company', 'status_label', 'end_date', 'days_left'})
+                    self.assertNotIn('PRIVATE', str(ctx))
+                    self.assertNotIn('contracts.view', request.session.get('gf_perms', []))
 
     def test_admin_cannot_query_dashboard_with_missing_central_or_mismatched_tenant(self):
-        request = RequestFactory().get('/')
-        for current, session_alias in [('default', 'default'), ('tenant_a', None), ('tenant_b', 'tenant_a')]:
-            with self.subTest(current=current, session=session_alias):
-                request.session = {'gf_roles': ['tenant_admin'], 'tenant_db_alias': session_alias}
-                with patch('geoflow_ops.services.entity_access.current_db_alias', return_value=current), \
-                     patch.object(views_dashboard, 'Contract') as model, \
-                     patch.object(views_dashboard, 'visible_projects') as projects:
-                    with self.assertRaises(PermissionDenied):
-                        views_dashboard.tenant_dashboard(request)
-                    model.objects.using.assert_not_called()
-                    projects.assert_not_called()
+        for role in ['tenant_admin', 'project_admin', 'project_manager', 'projectmanager', 'pm']:
+            with self.subTest(role=role):
+                request = RequestFactory().get('/')
+                for current, session_alias in [('default', 'default'), ('tenant_a', None), ('tenant_b', 'tenant_a')]:
+                    with self.subTest(current=current, session=session_alias):
+                        request.session = {'gf_roles': [role], 'tenant_db_alias': session_alias}
+                        with patch('geoflow_ops.services.entity_access.current_db_alias', return_value=current), \
+                             patch.object(views_dashboard, 'Contract') as model, \
+                             patch.object(views_dashboard, 'visible_projects') as projects:
+                            with self.assertRaises(PermissionDenied):
+                                views_dashboard.tenant_dashboard(request)
+                            model.objects.using.assert_not_called()
+                            projects.assert_not_called()
 
     def test_admin_summary_does_not_authorize_contract_list_detail_or_json(self):
-        from geoflow_ops import security_views
-        request = RequestFactory().get('/')
-        request.user = Row(is_authenticated=True)
-        request.session = {'gf_roles': ['tenant_admin'], 'tenant_db_alias': 'tenant_a'}
-        with patch('geoflow_ops.services.entity_access.current_db_alias', return_value='tenant_a'), \
-             patch.object(security_views, 'views_contracts') as views:
-            for handler, args in [(security_views.contract_list, ()),
-                                  (security_views.contract_detail, (uuid4(),)),
-                                  (security_views.contract_json, (uuid4(),))]:
-                with self.subTest(handler=handler.__name__), self.assertRaises(PermissionDenied):
-                    handler(request, *args)
-            self.assertEqual(views.mock_calls, [])
+        for role in ['tenant_admin', 'project_admin', 'project_manager', 'projectmanager', 'pm']:
+            with self.subTest(role=role):
+                from geoflow_ops import security_views
+                request = RequestFactory().get('/')
+                request.user = Row(is_authenticated=True)
+                request.session = {'gf_roles': [role], 'tenant_db_alias': 'tenant_a'}
+                with patch('geoflow_ops.services.entity_access.current_db_alias', return_value='tenant_a'), \
+                     patch.object(security_views, 'views_contracts') as views:
+                    for handler, args in [(security_views.contract_list, ()),
+                                          (security_views.contract_detail, (uuid4(),)),
+                                          (security_views.contract_json, (uuid4(),))]:
+                        with self.subTest(handler=handler.__name__), self.assertRaises(PermissionDenied):
+                            handler(request, *args)
+                    self.assertEqual(views.mock_calls, [])
 
     def test_actual_deadline_template_hides_links_but_keeps_summary(self):
         engine = Engine(dirs=[str(Path(__file__).parent / 'templates')], loaders=[
