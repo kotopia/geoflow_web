@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.utils import timezone
 from control.gf_authz.permissions import gf_has_perm
 from geoflow_ops.models import Project
-from .employee_access import effective_roles
+from .employee_access import PROJECT_ADMIN_ROLES, effective_roles
 from .project_access import project_access_policy
 from .project_status import status_key
 from .workflow_state import contract_workflow_summaries
@@ -17,7 +17,7 @@ def period_days(value):
 def can_view_ending_contracts(request):
     """Allow deadline summaries without granting contract detail/list access."""
     return gf_has_perm(request, 'contracts.view') or bool(
-        effective_roles(request) & {'tenant_admin', 'tenant_administrator'}
+        effective_roles(request) & ({'tenant_admin', 'tenant_administrator'} | PROJECT_ADMIN_ROLES)
     )
 
 
