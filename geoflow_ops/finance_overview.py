@@ -205,7 +205,7 @@ def cost_report(alias, items, org="", contract=""):
         amounts = items[contract].get("amounts", {})
         for r in rules:
             key = r["id"]
-            if r["treatment"] == "expense" or key in amounts:
+            if (r["treatment"] == "expense" and r["active"]) or key in amounts or key in costs:
                 amount, spent = amounts.get(key, 0), costs.get(key, 0)
                 lines.append(
                     dict(

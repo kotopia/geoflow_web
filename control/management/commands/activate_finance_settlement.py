@@ -16,6 +16,7 @@ TARGET = ("webgisapp", "0059_finance_settlement")
 LEDGER = ("webgisapp", "0062_ledger_attribution")
 TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
+CATEGORIES = ("webgisapp", "0068_finance_categories")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -112,6 +113,19 @@ def verify_budgets(connection):
         cur.execute("SELECT contract_id, supply, amounts, revision FROM fin.contract_budgets LIMIT 0")
 
 
+def verify_categories(connection):
+    if CATEGORIES not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Finance category migration was not recorded")
+    with connection.cursor() as cur:
+        cur.execute("""SELECT count(*) FROM ops.settings_nodes r
+            JOIN ops.settings_nodes v ON v.parent_id=r.id AND v.node_type='value' AND v.active
+            LEFT JOIN fin.category_detail d ON d.category_id=v.id
+            LEFT JOIN ops.settings_nodes g ON g.parent_id=r.id AND g.node_type='group' AND g.name=d.group_name
+            WHERE r.field_ref='finance.transaction_category' AND g.id IS NULL""")
+        if cur.fetchone()[0]:
+            raise CommandError("Unassigned finance categories")
+
+
 class Command(BaseCommand):
     help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
@@ -127,6 +141,8 @@ class Command(BaseCommand):
             self.activate(tenants, TOOLS, verify_tools, options)
             if all(TOOLS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
                 self.activate(tenants, BUDGETS, verify_budgets, options)
+                if all(BUDGETS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+                    self.activate(tenants, CATEGORIES, verify_categories, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

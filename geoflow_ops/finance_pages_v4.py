@@ -102,7 +102,10 @@ def finance_section(request, section="claims"):
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.in", "in"),
             v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
         )
-        ledger.update(rules=rules, month=month, direction=direction)
+        names = {r["code"]: r["name"] for r in rules if not r.get("active", True)}
+        for row in transactions:
+            row["inactive_category"] = names.get(row.get("category"))
+        ledger.update(active_rules=[r for r in rules if r.get("active", True)], rules=rules, month=month, direction=direction)
         if can_edit_finance(request):
             from .finance_ledger_tools import rules_for
             ledger["recurring"] = rules_for(alias, selected_org)
