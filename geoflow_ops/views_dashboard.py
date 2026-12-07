@@ -1,5 +1,6 @@
-"""Compact tenant overview; does not grant any new business permissions."""
+"""Tenant overview with deadline-only visibility separate from contract access."""
 import logging
+from datetime import timedelta
 from django.db import DatabaseError
 from django.shortcuts import render
 from django.urls import reverse
@@ -7,7 +8,7 @@ from django.utils import timezone
 from control.gf_authz.permissions import gf_has_perm
 from .models import Contract
 from .services.entity_access import require_tenant_context
-from .services.dashboard import visible_projects, workflow_map, filter_records, summary_card, period_days
+from .services.dashboard import can_view_ending_contracts, visible_projects, workflow_map, filter_records, summary_card, period_days
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +18,18 @@ def tenant_dashboard(request):
     context = {'today': timezone.localdate(), 'days': period_days(request.GET.get('ending_days')),
                'can_view_projects': gf_has_perm(request, 'projects.view'),
                'can_view_contracts': gf_has_perm(request, 'contracts.view'),
+               'can_view_ending_contracts': can_view_ending_contracts(request),
                'can_view_directory': gf_has_perm(request, 'directory.view')}
     try:
         projects = list(visible_projects(request, alias).only('id', 'status'))
         contracts = []
-        if context['can_view_contracts']:
-            contracts = list(Contract.objects.using(alias).select_related('client', 'org_unit').only(
+        if context['can_view_ending_contracts']:
+            contract_query = Contract.objects.using(alias)
+            if not context['can_view_contracts']:
+                contract_query = contract_query.filter(end_date__range=(
+                    context['today'], context['today'] + timedelta(days=context['days']),
+                ))
+            contracts = list(contract_query.select_related('client', 'org_unit').only(
                 'id', 'name', 'end_date', 'client__name', 'org_unit__label', 'org_unit__name',
             ))
         summaries = workflow_map(request, alias, contracts)

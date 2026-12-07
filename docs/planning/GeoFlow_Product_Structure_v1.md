@@ -126,11 +126,13 @@
 - 배포: 대시보드 view/service/template/JS 및 달력 API 변경은 기존 `phase4-workboard-production-deploy.yml` 코드 배포 경로를 사용한다. 기존 production Environment와 현재 release SHA 검증·롤백·서비스 정상 응답 확인을 유지한다.
 
 - 원본: tenant `ctr.contracts`, `prj.projects`, `ops.process_events`. 별도 대시보드 저장소는 없다.
-- 진입은 기존 `tenant_home`의 로그인·tenant 확인을 유지한다. 각 영역은 `contracts.view`, `projects.view`, `directory.view`를 확인하며 프로젝트는 기존 `project_access_policy.visible_project_ids()`를 따른다. 목록의 회사/지점 범위보다 확대하지 않는다.
+- 진입은 기존 `tenant_home`의 로그인·tenant 확인을 유지한다. 집계 카드·직원 영역은 `contracts.view`, `projects.view`, `directory.view`를 확인하며 프로젝트는 기존 `project_access_policy.visible_project_ids()`를 따른다. 목록의 회사/지점 범위보다 확대하지 않는다.
 - 전체 기간의 열람 가능 계약/프로젝트를 두 카드에 집계한다. 계약 카드는 이벤트 기반 `contract_workflow_summaries`를 사용하며 계약 필터의 `pause`는 **준공**을 뜻한다. 2026-11-03 정책 전환 후 프로젝트 카드는 독립 `Project.status`를 사용하며 프로젝트 `pause`는 **중지**다. 카드에는 전체·진행·완료만 표시하고 그 외 값은 기타로 집계한다.
 - 숫자 링크의 `overview=1&overview_status=...`와 종료 예정 전체 보기의 `ending_days`는 공통 `services/dashboard.py`의 동일 필터를 사용한다. 전체 기간 링크는 기존 목록의 과거 완료 숨김을 해제한다.
-- **종료 예정 계약**은 `contracts.view`로 열람 가능한 미완료 계약을 계약당 한 행으로 표시한다. 현재 계약 종료일(`Contract.end_date`)이 오늘부터 30일(기본) 또는 50일 이내인 계약을 양끝 포함해 조회한다. 계약 업무단계의 완료 여부를 사용하고 종료일이 없거나 지난 계약은 제외한다. 종료일·UUID 오름차순으로 최대 5건을 표시하며 전체 보기는 같은 기간의 계약 목록을 연다.
-- 계약정보에서 종료일을 수정하면 다음 조회부터 반영된다. 계약명은 계약 상세로 연결한다. 발주처는 계약 상세의 `client.name`, 계약회사는 계약 당사자인 우리 회사·지점의 `org_unit.label`(없으면 `name`)을 사용한다.
+- **종료 예정 계약**은 `contracts.view` 보유자 또는 현재 테넌트의 `tenant_admin`(기존 별칭 `tenant_administrator` 포함)에게 미완료 계약을 계약당 한 행으로 표시한다. 역할은 공통 `effective_roles()`의 중앙 권한 context로 판정하며 일반 관리자·프로젝트 역할·중앙 관리자에게 역할만으로 요약 접근을 부여하지 않는다. 현재 계약 종료일(`Contract.end_date`)이 오늘부터 30일(기본) 또는 50일 이내인 계약을 양끝 포함해 조회한다. 계약 업무단계의 완료 여부를 사용하고 종료일이 없거나 지난 계약은 제외한다. 종료일·UUID 오름차순으로 최대 5건을 표시한다. `contracts.view`가 있을 때만 전체 보기를 통해 같은 기간의 계약 목록을 연다.
+- 계약정보에서 종료일을 수정하면 다음 조회부터 반영된다. `contracts.view`가 있을 때만 계약명을 계약 상세로 연결하며, 없으면 일반 텍스트로 표시한다. 발주처는 계약 상세의 `client.name`, 계약회사는 계약 당사자인 우리 회사·지점의 `org_unit.label`(없으면 `name`)을 사용한다.
+- 계약 조회 권한이 없는 테넌트 관리자의 요약에는 계약명·발주처·계약회사·상태·종료일·남은 일수만 표시한다. 서버에서 유효한 현재 tenant 확인 후 선택 기간의 계약만 조회하고 기존 이벤트 기반 완료 판정을 재사용한다. 금액·계약서·첨부·이벤트 상세나 전체 계약 집계 카드를 추가 제공하지 않는다. 계약 목록·상세·JSON·첨부·캘린더의 기존 권한은 유지한다.
+- 주요 코드: `services/dashboard.py::can_view_ending_contracts`, `views_dashboard.py`, `templates/geoflow_ops/home.html`. `test_admin_overview.py`에서 관리자/일반 역할, 권한 갱신, tenant 불일치, 요약 필드와 직접 URL 차단 및 실제 템플릿 링크를 검증한다. 기존 dashboard CI의 PC/390px 브라우저 검증에 계약 권한 없는 요약 화면을 포함한다. 이 변경은 DB·권한 데이터·스키마 변경이 없으며 운영 반영은 별도 배포가 필요하다.
 - 달력은 기존 AdminKit FullCalendar를 사용한다. `calendar_enabled`인 실제 이벤트만 월 범위로 조회하고 정확한 이벤트 권한을 확인한다. 예정/완료 이력을 구분하며 event ID당 한 번만 표시한다. 계약 종료일을 별도 합성 일정으로 추가하지 않는다. 월 최대 2,000개 초과 시 일부를 조용히 누락하지 않고 조회 실패로 알린다.
 - 일별 인력 배치/출근 기록은 확인되지 않아 빈 상태다. 프로젝트 참여자와 범위 담당자를 오늘 근무 중인 직원으로 추정하지 않는다.
 - UI는 기존 `base_tenant.html`, AdminKit `light.css`, 카드·표·버튼·배지 및 기존 FullCalendar를 사용한다. 로딩/없음/실패를 구분한다.
