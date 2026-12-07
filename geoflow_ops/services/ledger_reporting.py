@@ -6,15 +6,15 @@ from django.utils import timezone
 CATEGORY_HELP = {
     "contract_payment": "계약한 용역의 대금입니다. 선급금, 기성금, 준공금이 해당합니다.",
     "outsourcing": "외부 업체나 전문가에게 맡긴 작업의 대가입니다. 측량·탐사 위탁, CAD 편집, GIS DB 구축 등이 해당합니다.",
-    "labor": "직접 고용한 직원과 현장 보조인력에게 지급한 급여·일당입니다.",
+    "labor": "임직원 급여입니다. 현장 보조인력의 일당은 일용인건비로 구분합니다.",
     "equipment": "측량·탐사 장비의 임차, 수리, 성능검사에 든 비용입니다. 장비 구입은 자산 취득 여부를 먼저 확인하세요.",
     "vehicle": "차량 운행과 유지에 드는 주유비, 정비비, 통행료, 주차비 등입니다.",
-    "travel": "출장 중 발생한 교통비와 숙박비입니다. 기차표, 시외버스 요금, 현장 숙박비 등이 해당합니다.",
+    "travel": "출장 중 기차, 버스, 택시 등 이동 비용입니다. 숙박비는 별도로 구분합니다.",
     "supplies": "사용하면서 소진되는 물품 구입비입니다. 측량못, 표시용 페인트, 복사용지, 토너 등이 해당합니다.",
     "tax": "자동차세, 재산세 등 회사가 부담하는 세금과 공과금입니다.",
     "other": "다른 분류에 해당하지 않는 거래입니다. 적요에 용도를 남기고 집계 기준을 확인하세요.",
     "rent": "사무실, 현장사무소, 창고 등의 사용료입니다. 월세와 임차보증금을 구분하세요.",
-    "telecom": "업무용 전화, 인터넷, 현장용 데이터 회선 이용료입니다.",
+    "telecom": "전화, 인터넷, 데이터와 서버, 클라우드, 도메인 이용료입니다.",
     "bank_fee": "은행 이체 수수료 등 금융 서비스 이용에 든 수수료입니다.",
     "interest_income": "은행이 예금이나 적금에 대해 지급한 이자입니다.",
     "internal_transfer": "같은 회사 소유 계좌 사이의 자금 이동입니다. 주거래 계좌에서 경비 계좌로 이체한 경우가 해당합니다.",
@@ -29,8 +29,9 @@ def category_rules(alias):
               FROM ops.settings_nodes c JOIN ops.settings_nodes v ON v.parent_id=c.id
               LEFT JOIN fin.category_detail d ON d.category_id=v.id
               LEFT JOIN fin.category_reporting r ON r.category_id=v.id
+              LEFT JOIN ops.settings_nodes g ON g.parent_id=c.id AND g.node_type='group' AND g.name=d.group_name
              WHERE c.field_ref='finance.transaction_category' AND v.node_type='value'
-             ORDER BY d.group_name,v.ord,v.name
+             ORDER BY g.ord,d.group_name,v.ord,v.name
         """)
         rules = []
         for uid, code, name, active, treatment, description, group, keywords in cur.fetchall():

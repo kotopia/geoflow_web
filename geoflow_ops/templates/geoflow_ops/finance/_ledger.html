@@ -20,7 +20,7 @@
 {% if ledger.batch %}<div class="alert alert-info py-2">목록에는 이번에 저장한 {{ page.paginator.count }}건만 표시합니다. 위 합계는 선택 연도 전체 기준입니다.
 <a href="?year={{ ledger.year|stringformat:'d' }}">연간 목록 보기</a></div>{% endif %}
 {% if can_hard_delete %}<details class="mb-2"><summary>분류별 연간 집계 설정</summary>
-  {% for v in ledger.rules %}<form method="post" action="{% url 'tenant:finance_category_reporting' %}" class="d-flex align-items-center gap-2 my-1">{% csrf_token %}
+  {% for v in ledger.active_rules %}<form method="post" action="{% url 'tenant:finance_category_reporting' %}" class="d-flex align-items-center gap-2 my-1">{% csrf_token %}
     <input type="hidden" name="category" value="{{ v.id }}"><label>{{ v.name }}
     <select name="treatment"><option value="">미지정</option><option value="income" {% if v.treatment == 'income' %}selected{% endif %}>수입</option>
     <option value="expense" {% if v.treatment == 'expense' %}selected{% endif %}>경비</option><option value="exclude" {% if v.treatment == 'exclude' %}selected{% endif %}>집계 제외</option></select></label>
@@ -39,7 +39,7 @@
 <button class="btn btn-sm btn-outline-danger" name="action" value="delete" onclick="return confirm('이 규칙을 삭제할까요?')">삭제</button>
 </form>{% endfor %}</details>
 <form method="post" id="bulk-classify" class="d-flex gap-2 mb-2" action="{% url 'tenant:finance_classify' %}">{% csrf_token %}
-<select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% include 'geoflow_ops/finance/_category_options.html' with categories=ledger.rules %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
+<select class="form-select w-auto" name="category_code" required aria-label="거래 분류"><option value="">분류 선택</option>{% include 'geoflow_ops/finance/_category_options.html' with categories=ledger.active_rules %}</select><button type="button" class="category-info" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button><button class="btn btn-outline-primary">선택 거래 일괄 분류</button></form>{% endif %}
 <div class="card table-responsive"><table class="table table-hover align-middle mb-0">
 <thead><tr>{% if can_write %}<th>선택</th>{% endif %}<th>거래일</th><th>적요</th><th class="text-end">입금액</th><th class="text-end">출금액</th><th>귀속</th><th>분류</th><th>거래처</th><th>메모</th><th>귀속회사</th><th>계좌</th><th>증빙</th><th></th></tr></thead>
 <tbody>{% for r in transactions %}<tr tabindex="0" data-fin-row>
@@ -48,7 +48,7 @@
 <td class="text-end text-primary">{% if r.deposit != None %}{{ r.deposit|intcomma }}{% else %}—{% endif %}</td>
 <td class="text-end">{% if r.withdrawal != None %}{{ r.withdrawal|intcomma }}{% else %}—{% endif %}</td>
 <td>{% if r.office_common %}사무실 공통{% else %}{{ r.contract|default:'미지정' }}{% endif %}</td>
-<td><span data-ref-field="finance.transaction_category">{{ r.category|default:'미분류 · 검토 필요' }}</span><button type="button" class="category-info" data-code="{{ r.category }}" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></td><td>{% if r.partner_id %}<strong>{{ r.partner }}</strong> <small class="text-success">연결</small>{% else %}<small>미연결</small>{% endif %}
+<td>{% if r.inactive_category %}{{ r.inactive_category }} (중지){% else %}<span data-ref-field="finance.transaction_category">{{ r.category|default:'미분류 · 검토 필요' }}</span>{% endif %}<button type="button" class="category-info" data-code="{{ r.category }}" aria-label="분류 상세보기" aria-haspopup="dialog">ⓘ</button></td><td>{% if r.partner_id %}<strong>{{ r.partner }}</strong> <small class="text-success">연결</small>{% else %}<small>미연결</small>{% endif %}
 {% if r.original_partner %}<small class="d-block text-muted">원문 {{ r.original_partner }}</small>{% endif %}</td>
 <td style="min-width:10rem">{% if can_write %}
 <form class="ledger-memo" data-id="{{ r.id }}" method="post" action="{% url 'tenant:finance_transaction_memo' r.id %}">{% csrf_token %}

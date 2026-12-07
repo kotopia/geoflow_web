@@ -402,7 +402,7 @@ def payment_save(request):
         with connections[alias].cursor() as cur:
             if record_id:
                 cur.execute("""UPDATE fin.payment_requests SET contract_id=%s,project_id=%s,partner_id=%s,my_org_unit_id=%s,
-                    request_date=NULLIF(%s,'')::date,due_date=NULLIF(%s,'')::date,title=%s,amount=%s,category_code=%s,status=%s,memo=%s,updated_at=now()
+                    request_date=NULLIF(%s,'')::date,due_date=NULLIF(%s,'')::date,title=%s,amount=%s,category_code=COALESCE(%s,category_code),status=%s,memo=%s,updated_at=now()
                     WHERE id=%s AND is_deleted=false""", params + [str(record_id)])
                 messages.success(request, "지급 건을 수정했습니다.")
             else:
@@ -434,7 +434,11 @@ def transaction_save(request):
             if record_id:
                 cur.execute("""UPDATE fin.transactions SET transaction_date=NULLIF(%s,'')::date,transaction_type=%s,amount=%s,partner_id=%s,
                     account_id=%s,description=%s,contract_id=%s,project_id=%s,my_org_unit_id=%s,claim_id=%s,payment_request_id=%s,
-                    category_code=%s,evidence_type=%s,memo=%s,office_common=COALESCE(%s,office_common) AND %s::uuid IS NULL,updated_at=now() WHERE id=%s AND is_deleted=false""",
+                    category_code=COALESCE(%s,CASE WHEN EXISTS (
+                        SELECT 1 FROM ops.settings_nodes v JOIN ops.settings_nodes p ON p.id=v.parent_id
+                        WHERE p.field_ref='finance.transaction_category' AND v.node_type='value'
+                          AND NOT v.active AND v.code=transactions.category_code
+                    ) THEN category_code END),evidence_type=%s,memo=%s,office_common=COALESCE(%s,office_common) AND %s::uuid IS NULL,updated_at=now() WHERE id=%s AND is_deleted=false""",
                     params + [office, contract_id, str(record_id)])
                 messages.success(request, "입출금 내역을 수정했습니다.")
             else:

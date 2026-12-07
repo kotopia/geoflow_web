@@ -164,7 +164,8 @@ def _build_tree(nodes):
 
 def settings_page(request):
     alias=require_tenant_context(request)
-    nodes=_visible_nodes(_load_nodes(alias))
+    from .services.finance_categories import prepare_tree
+    nodes=prepare_tree(request, alias, _visible_nodes(_load_nodes(alias)))
     return render(request,"geoflow_ops/settings/settings_page.html",{
         "settings_tree":_build_tree(nodes),"settings_nodes":nodes,
         "workflow_settings":_workflow_settings_summary(nodes),"org_units":_load_org_units(alias),"departments":_load_departments(alias),
@@ -182,6 +183,10 @@ def settings_node_save(request):
     if not name or node_type not in NODE_TYPES: return HttpResponseBadRequest("환경설정 이름과 유형을 확인하세요.")
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:
+            from .services.finance_categories import save_if_category
+            response = save_if_category(request,cur,node_id,parent_id,name,description,ord_value,active)
+            if response is not None:
+                return response
             if parent_id:
                 cur.execute("SELECT id, system_key FROM ops.settings_nodes WHERE id=%s",[str(parent_id)])
                 parent = cur.fetchone()

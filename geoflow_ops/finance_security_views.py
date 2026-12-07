@@ -383,10 +383,7 @@ def category_reporting_save(request):
         rule["id"] == category for rule in category_rules(alias)
     ):
         return HttpResponseBadRequest("분류와 집계 기준을 확인하세요.")
+    from .services.finance_categories import set_treatment
     with connections[alias].cursor() as cur:
-        if treatment:
-            cur.execute("""INSERT INTO fin.category_reporting(category_id,treatment) VALUES(%s,%s)
-                ON CONFLICT(category_id) DO UPDATE SET treatment=EXCLUDED.treatment""", [category, treatment])
-        else:
-            cur.execute("DELETE FROM fin.category_reporting WHERE category_id=%s", [category])
+        set_treatment(cur,category,treatment)
     return redirect("tenant:finance_ledger")
