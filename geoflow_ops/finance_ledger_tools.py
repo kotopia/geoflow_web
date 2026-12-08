@@ -147,3 +147,76 @@ def split_transaction(request, record_id):
     return render(request, "geoflow_ops/finance/ledger_split.html", dict(
         source=source, version=version, parts=parts or [{}, {}], existing=bool(parts),
         categories=categories, contracts=contracts))
+
+
+def suggest_invoices(alias, preview_rows):
+    """Prefill a unique issued invoice without creating a settlement or replacing a rule."""
+    from collections import defaultdict
+    from datetime import date
+    from decimal import Decimal
+
+    from .finance_import_views_v2 import _norm_company
+    from .views_finance import _semantic_code
+
+    pending = [row for row in preview_rows if row.get("selectable") and not row.get("duplicate")
+               and not row.get("rule_notice") and row["payload"].get("my_org_unit_id")
+               and row["payload"].get("transaction_date") and not row["payload"].get("contract_id")]
+    if not pending:
+        return
+
+    def code(key):
+        return _semantic_code(alias, "finance.value." + key, key.split(".")[-1])
+
+    incoming = code("transaction_type.in")
+    directions = {code("invoice_type.sales"): incoming, code("invoice_type.purchase"): code("transaction_type.out")}
+    by_amount = defaultdict(list)
+    with connections[alias].cursor() as cur:
+        cur.execute("""
+            SELECT i.id,i.my_org_unit_id::text,i.invoice_type,i.total_amount,i.written_date,
+                   i.partner_id::text,p.name,i.contract_id::text
+            FROM fin.tax_invoices i
+            JOIN ctr.partners p ON p.id=i.partner_id AND COALESCE(p.status,'') NOT IN ('inactive','deleted')
+            JOIN ctr.contracts c ON c.id=i.contract_id AND c.org_unit_id=i.my_org_unit_id
+            WHERE NOT i.is_deleted AND i.my_org_unit_id=ANY(%s::uuid[])
+              AND i.total_amount=ANY(%s::numeric[]) AND i.total_amount>0
+              AND i.status IS DISTINCT FROM %s
+              AND (i.issued_date IS NOT NULL OR NULLIF(i.approval_no,'') IS NOT NULL OR i.status=%s)
+              AND NOT EXISTS (
+                SELECT 1 FROM fin.confirmed_links l JOIN fin.settlements s
+                  ON s.claim_id=l.claim_id OR s.payment_request_id=l.payment_request_id
+                WHERE l.invoice_id=i.id AND s.settled>0)
+        """, [list({r["payload"]["my_org_unit_id"] for r in pending}),
+              list({Decimal(r["payload"]["amount"]) for r in pending}),
+              code("invoice_status.cancelled"), code("invoice_status.issued")])
+        for pk, org, kind, amount, day, partner, name, contract in cur.fetchall():
+            if kind in directions and day:
+                by_amount[org, directions[kind], amount].append((pk, day, partner, name, contract))
+    enabled = any(r["active"] and r["code"] == "contract_payment" for r in category_rules(alias))
+    hits = defaultdict(list)
+    for row in pending:
+        data = row["payload"]
+        org = data["my_org_unit_id"]
+        day = date.fromisoformat(data["transaction_date"])
+        key = org, data["transaction_type"], Decimal(data["amount"])
+        raw = _norm_company(data.get("source_partner_name") or data.get("description"))
+        for pk, written, partner, name, contract in by_amount[key]:
+            if not 0 <= (day - written).days <= 60:
+                continue
+            if data.get("partner_id"):
+                if str(data["partner_id"]) != partner:
+                    continue
+            elif not raw or raw != _norm_company(name):
+                continue
+            hits[pk].append((row, partner, contract))
+            row["invoice_count"] = row.get("invoice_count", 0) + 1
+    for matches in hits.values():
+        for row, partner, contract in matches:
+            if len(matches) != 1 or row["invoice_count"] != 1:
+                row["rule_notice"] = "계산서 후보 중복 · 확인 필요"
+                continue
+            data = row["payload"]
+            data.update(contract_id=contract, partner_id=partner)
+            if enabled and data["transaction_type"] == incoming and not data.get("category_code"):
+                data["category_code"] = "contract_payment"
+            row["rule_org"] = data["my_org_unit_id"]
+            row["rule_notice"] = "발급 계산서 일치 · 연결 전"

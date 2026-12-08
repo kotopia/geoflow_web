@@ -7,6 +7,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 
 from control.gf_authz.permissions import gf_has_role
 
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from .finance_settlement import save_record
 from . import views_finance
 from . import finance_pages_v2
@@ -78,7 +79,7 @@ def _apply_contract_defaults(alias, request, *, suggest_partner=True):
     if not contract_id:
         return
     with connections[alias].cursor() as cur:
-        cur.execute("SELECT client_id::text,org_unit_id::text FROM ctr.contracts WHERE id=%s LIMIT 1", [contract_id])
+        cur.execute(f"SELECT ({BILLING_PARTNER_SQL})::text,org_unit_id::text FROM ctr.contracts c WHERE id=%s LIMIT 1", [contract_id])
         row = cur.fetchone()
     if not row:
         return

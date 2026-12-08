@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from .services.finance_access import can_edit_finance, require_finance_access
 from .views_finance import _semantic_code
 
@@ -71,6 +72,9 @@ def candidates(cur, kind, source_kind, source):
     cur.execute(
         f"""SELECT t.id,t.title,t.contract_id,t.status,t.{date} AS date,c.name AS contract,p.name AS partner,
           t.is_deleted,t.{amount} AS total, COALESCE(a.amount,0) AS assigned,
+          t.{amount}-COALESCE((SELECT SUM(other.amount) FROM fin.confirmed_links other
+            WHERE other.{key}=t.id AND other.{source_kind}_id IS NOT NULL
+            AND other.{source_kind}_id<>%s),0) AS available,
           t.partner_id=%s AS partner_match,t.contract_id=%s AS contract_match,
           t.{amount}=%s AS amount_match,t.{date}=%s AS date_match
         FROM {table} t LEFT JOIN ctr.contracts c ON c.id=t.contract_id
@@ -80,6 +84,7 @@ def candidates(cur, kind, source_kind, source):
         ORDER BY (a.amount IS NOT NULL) DESC,contract_match DESC NULLS LAST,
           partner_match DESC NULLS LAST,amount_match DESC,date_match DESC NULLS LAST,t.title,t.id""",
         [
+            source["id"],
             source["partner_id"],
             source["contract_id"],
             source["amount"],
@@ -89,6 +94,15 @@ def candidates(cur, kind, source_kind, source):
         ],
     )
     return rows(cur)
+
+
+def rank_targets(alias, target, options):
+    status = _semantic_code(alias, f"finance.value.{target}_status.cancelled", "cancelled")
+    for item in options:
+        item["recommended"] = (not item["is_deleted"] and item["status"] != status and item["available"] > 0
+                               and sum(bool(item[key]) for key in ("amount_match", "contract_match",
+                                                                    "partner_match", "date_match")) >= 2)
+    options.sort(key=lambda item: (not item["assigned"], not item["recommended"]))
 
 
 def recommend_documents(cur, alias, source, target, options):
@@ -112,15 +126,7 @@ def recommend_documents(cur, alias, source, target, options):
           invoice_type,cancelled,source["contract_id"],source["partner_id"],source["amount"],
           source["date"],source["date"]])
     invoices = rows(cur)
-    status = _semantic_code(alias, f"finance.value.{target}_status.cancelled", "cancelled")
-    matches = []
-    for item in options:
-        item["recommended"] = (not item["is_deleted"] and item["status"] != status
-                               and sum(bool(item[key]) for key in ("amount_match", "contract_match",
-                                                                    "partner_match", "date_match")) >= 2)
-        if item["recommended"] and item["contract_id"]:
-            matches.append(str(item["contract_id"]))
-    options.sort(key=lambda item: (not item["assigned"], not item["recommended"]))
+    matches = [str(item["contract_id"]) for item in options if item["recommended"] and item["contract_id"]]
     if source["contract_id"] or source["office_common"]:
         return [], invoices
     cur.execute("""SELECT 1 FROM fin.transaction_parts WHERE transaction_id=%s
@@ -128,8 +134,8 @@ def recommend_documents(cur, alias, source, target, options):
                 [source["id"],source["id"]])
     if cur.fetchone():
         return [], invoices
-    cur.execute("""SELECT id,code,name,client_id=%s AS partner_match,id=ANY(%s::uuid[]) AS document_match
-                   FROM ctr.contracts WHERE org_unit_id=%s AND (client_id=%s OR id=ANY(%s::uuid[]))
+    cur.execute(f"""SELECT id,code,name,({BILLING_PARTNER_SQL})=%s AS partner_match,id=ANY(%s::uuid[]) AS document_match
+                   FROM ctr.contracts c WHERE org_unit_id=%s AND (({BILLING_PARTNER_SQL})=%s OR id=ANY(%s::uuid[]))
                    ORDER BY document_match DESC,partner_match DESC NULLS LAST,code DESC LIMIT 5""",
                 [source["partner_id"],matches,source["my_org_unit_id"],source["partner_id"],matches])
     return rows(cur), invoices
@@ -163,6 +169,7 @@ def reconcile(request, kind, record_id):
         if not target:
             return HttpResponseBadRequest("입출금 또는 매출·매입 구분을 확인하세요.")
         options = candidates(cur, target, kind, source)
+        rank_targets(alias, target, options)
         contracts, invoices = [], []
         if kind == "transaction":
             contracts, invoices = recommend_documents(cur, alias, source, target, options)
@@ -178,8 +185,9 @@ def reconcile(request, kind, record_id):
                 choice = request.POST["accept_contract"]
                 if choice not in {str(c["id"]) for c in contracts}:
                     return HttpResponseBadRequest("추천 계약을 다시 확인하세요.")
-                cur.execute("""UPDATE fin.transactions SET contract_id=%s,project_id=%s,updated_at=now()
-                               WHERE id=%s""", [choice, _default_project_id(alias, choice), record_id])
+                cur.execute(f"""UPDATE fin.transactions t SET contract_id=%s,project_id=%s,
+                               partner_id=COALESCE(t.partner_id, {BILLING_PARTNER_SQL}),updated_at=now()
+                               FROM ctr.contracts c WHERE t.id=%s AND c.id=%s""", [choice, _default_project_id(alias, choice), record_id, choice])
                 return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
             try:
                 amounts = parse_allocations(request.POST)
@@ -240,7 +248,7 @@ def reconcile(request, kind, record_id):
             return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
     return render(
         request,
-        "geoflow_ops/finance/reconcile.html",
+        "geoflow_ops/finance/_allocation.html" if request.GET.get("popup") == "1" else "geoflow_ops/finance/reconcile.html",
         {
             "source": source,
             "kind": kind,
