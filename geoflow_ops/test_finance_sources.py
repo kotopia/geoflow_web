@@ -1,6 +1,8 @@
 from datetime import date
+from uuid import uuid4
 from unittest.mock import MagicMock, patch
 
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 
 from . import finance_ledger_tools as tools
@@ -80,3 +82,43 @@ class PreviewTests(SimpleTestCase):
                 dict(self.row(), rule_notice="반복 규칙 적용")]
         self.suggest(rows)
         self.assertFalse(any("contract_id" in r["payload"] for r in rows))
+
+
+class PopupTests(SimpleTestCase):
+    def setUp(self):
+        self.first, self.second = uuid4(), uuid4()
+        self.options = [
+            dict(id=self.first, title="기성금", assigned=40, eligible=True, recommended=True, total=100, related_amount=65),
+            dict(id=self.second, title="준공금", assigned=0, eligible=True, recommended=True, total=80, related_amount=70),
+        ]
+
+    def test_summary_counts_only_linked_targets(self):
+        self.assertEqual(settlement.popup_summary({"amount": 90}, self.options),
+                         dict(target_total=100, remaining=50, related_total=65, candidate_count=1))
+
+    def test_save_and_unlink_preserve_other_targets(self):
+        post = dict(candidate=str(self.second), amount="30")
+        self.assertEqual(settlement.popup_allocations(post, self.options), {self.first: 40, self.second: 30})
+        self.options[1]["assigned"] = 30
+        self.assertEqual(settlement.popup_allocations(dict(post, unlink="1"), self.options), {self.first: 40})
+
+    def test_reject_unknown_inactive_or_invalid_amount(self):
+        for value in ("", "0", "-1", "1.5", "1" * 19):
+            with self.assertRaises(ValueError):
+                settlement.popup_allocations(dict(candidate=str(self.first), amount=value), self.options)
+        self.options[1]["eligible"] = False
+        for pk in (uuid4(), self.second):
+            with self.assertRaises(ValueError):
+                settlement.popup_allocations(dict(candidate=str(pk), amount="20"), self.options)
+
+    def test_linked_invoice_shows_settlement_in_same_style_without_write_access(self):
+        source = dict(amount=90, partner="테스트", contract="측량", supply_amount=82, vat_amount=8)
+        html = render_to_string("geoflow_ops/finance/_source_popup.html", dict(
+            source=source, summary=settlement.popup_summary(source, self.options),
+            assigned=40, kind="invoice", target="claim", options=self.options, can_write=False,
+        ))
+        self.assertIn('<b class="current">세금계산서<small>90원', html)
+        self.assertIn('<b class="current">입금<small>65원', html)
+        self.assertEqual(html.count('type="radio"'), 2)
+        self.assertNotIn('name="amount"', html)
+        self.assertNotIn('name="unlink"', html)

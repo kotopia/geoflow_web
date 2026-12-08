@@ -11,21 +11,35 @@
 </div>
 <dialog id="source-detail" class="border-0 rounded shadow p-0" aria-labelledby="source-title">
  <header class="modal-header p-3"><h2 class="h4 mb-0" id="source-title"></h2><button class="btn-close" aria-label="닫기" data-close></button></header>
- <div class="p-3">
-  <div class="d-flex align-items-center mb-3 gap-2"><strong data-name></strong><strong class="ms-auto h3 mb-0" data-amount></strong></div>
-  <div class="d-flex align-items-center gap-2 text-center mb-3" data-flow></div>
-  <dl class="row mb-0"></dl>
-  <div data-reconcile hidden></div>
- </div>
- <footer class="modal-footer p-2"><button class="btn btn-light me-auto" data-close>닫기</button><div data-tools class="d-flex gap-2 flex-wrap"></div></footer>
+ <div data-reconcile class="p-3"></div>
+ <footer class="modal-footer p-3">
+  <button class="btn btn-outline-secondary me-auto" data-back>닫기</button>
+  <div data-tools class="d-flex gap-2 flex-wrap"></div>
+ </footer>
 </dialog>
 <style>
-#source-detail{width:min(600px,96vw);max-height:92vh;color:var(--bs-body-color);font:inherit}
-#source-detail.linking{width:min(940px,96vw)}
+#source-detail{width:min(600px,96vw);max-height:94dvh;color:var(--bs-body-color);font:inherit}
+#source-detail[open]{display:flex;flex-direction:column}
 #source-detail::backdrop{background:#10182066}
-#source-detail [data-flow] b{flex:1;padding:.7rem .2rem;border:1px solid var(--bs-border-color);border-radius:.2rem}
-#source-detail [data-flow] .current{color:var(--bs-primary);border-color:currentColor;background:#edf4fe}
-#source-detail [data-allocation]{min-width:115px}
+#source-detail [data-reconcile]{overflow:auto;min-height:0}
+#source-detail :is(header,footer){flex:none;border-color:var(--bs-border-color)}
+#source-detail header{border-bottom:1px solid var(--bs-border-color)}
+#source-detail footer{border-top:1px solid var(--bs-border-color)}
+#source-detail h2{font-weight:700;font-size:1.12rem}
+#source-detail dl{display:grid;grid-template-columns:21% 1fr;gap:.75rem .25rem;overflow-wrap:anywhere}
+#source-detail dt{font-weight:400;color:#6b7891}
+#source-detail dd{margin:0}
+#source-detail [data-flow] b{flex:1;padding:.65rem .1rem;border:1px solid var(--bs-border-color);border-radius:.2rem;background:#f5f7fb}
+#source-detail [data-flow] small{display:block;font-weight:400;color:#647492;margin-top:.25rem;overflow-wrap:anywhere}
+#source-detail [data-flow] .current,#source-detail .choice:has(:checked){color:var(--bs-primary);border-color:currentColor;background:#edf3fe}
+#source-detail .notice{background:#edf3fe;color:#39578f;padding:.85rem 1rem;border-radius:.2rem}
+#source-detail .choice{cursor:pointer;border:1px solid var(--bs-border-color);border-radius:.2rem;padding:.85rem;overflow-wrap:anywhere}
+#source-detail .choice:hover{border-color:var(--bs-primary)}
+#source-detail .choice input{flex:none;accent-color:var(--bs-primary)}
+#source-detail [data-cards]{max-height:32dvh;overflow:auto}
+#source-detail [data-hero]{font-size:clamp(1rem,3.6vw,1.3rem);white-space:nowrap}
+#source-detail footer>*{margin:0}
+@media(max-width:480px){#source-detail [data-flow]{font-size:.77rem}#source-detail .choice{padding:.5rem;font-size:.8rem}}
 [data-source-row]{cursor:pointer}
 [data-source-row] [data-field]{background:none;border:0;padding:0;color:inherit;text-align:left}
 [data-source-row] [data-field]::after{content:"⌄";margin-left:.6rem;color:#8592a2}
