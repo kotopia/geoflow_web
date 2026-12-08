@@ -181,6 +181,7 @@ def suggest_invoices(alias, preview_rows):
               AND i.total_amount=ANY(%s::numeric[]) AND i.total_amount>0
               AND i.status IS DISTINCT FROM %s
               AND (i.issued_date IS NOT NULL OR NULLIF(i.approval_no,'') IS NOT NULL OR i.status=%s)
+              AND NOT EXISTS (SELECT 1 FROM fin.invoice_bank_links b WHERE b.invoice_id=i.id)
               AND NOT EXISTS (
                 SELECT 1 FROM fin.confirmed_links l JOIN fin.settlements s
                   ON s.claim_id=l.claim_id OR s.payment_request_id=l.payment_request_id

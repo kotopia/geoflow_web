@@ -90,7 +90,7 @@
 {% if r.rule_notice %}<small class="d-block text-primary">{{ r.rule_notice }}</small>{% endif %}{% if r.save_error %}<strong class="text-danger">{{ r.save_error }}</strong>{% elif r.message or r.duplicate %}<details><summary>{{ r.status_label }}</summary>{{ r.message }}{% if r.duplicate %} 기존 거래와 중복 의심{% endif %}</details>{% else %}{{ r.status_label }}{% endif %}
 </td>{% else %}<td class="small">{% if r.duplicate %}<div class="text-warning-emphasis">기존 데이터와 중복 의심</div>{% endif %}<div class="text-muted">{{ r.message }}</div></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div><div class="sticky-actions d-flex justify-content-between">{% if preview.import_type == 'transaction' %}
-<output id="totals" aria-live="polite"></output>
+<div><output id="totals" aria-live="polite"></output><small class="d-block text-muted">저장 후 입출금대장 → 추천/연결에서 청구 없이 세금계산서를 연결할 수 있습니다.</small></div>
 <button type="button" class="btn btn-sm btn-link ms-auto" id="clear-edit" hidden>편집 선택 해제</button>
 <details class="batch-menu"><summary aria-disabled="true">일괄 입력 <span id="edit-count" aria-live="polite">0건</span></summary>{% include 'geoflow_ops/finance/_import_batch.html' %}</details>
 <button class="btn btn-primary" id="save-selection">선택한 행 저장</button>

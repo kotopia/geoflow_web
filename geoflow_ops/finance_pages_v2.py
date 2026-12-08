@@ -187,10 +187,12 @@ def _rows(alias, section=None, *, contract_id=""):
                        i.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),i.claim_id::text,i.payment_request_id::text,
                        i.supply_amount,i.vat_amount,i.total_amount,COALESCE(i.approval_no,''),COALESCE(i.status,''),
                        COALESCE(i.memo,''),COALESCE(i.source_type,'manual'),i.attachment_id::text,
-                       links.allocated,i.source_partner_name
+                       GREATEST(links.allocated,direct.matched),i.source_partner_name
                   FROM fin.tax_invoices i
                   LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated FROM fin.confirmed_links
                              WHERE invoice_id IS NOT NULL GROUP BY invoice_id) links ON links.invoice_id=i.id
+                  LEFT JOIN (SELECT invoice_id, SUM(amount) AS matched FROM fin.invoice_bank_links
+                             GROUP BY invoice_id) direct ON direct.invoice_id=i.id
                   LEFT JOIN ctr.partners p ON p.id=i.partner_id
                   LEFT JOIN ctr.contracts k ON k.id=i.contract_id
                   LEFT JOIN ops.my_org_units o ON o.id=i.my_org_unit_id
@@ -243,10 +245,12 @@ def _rows(alias, section=None, *, contract_id=""):
                        t.claim_id::text,t.payment_request_id::text,COALESCE(pc.code,t.category_code,''),COALESCE(t.evidence_type,''),
                        COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,COALESCE(part.office,t.office_common),t.import_batch_id::text,
                        t.source_partner_name,part.line,t.amount,t.updated_at,
-                       links.allocated
+                       GREATEST(links.allocated,direct.matched)
                   FROM fin.transactions t
                   LEFT JOIN (SELECT transaction_id, SUM(amount) AS allocated FROM fin.confirmed_links
                              WHERE transaction_id IS NOT NULL GROUP BY transaction_id) links ON links.transaction_id=t.id
+                  LEFT JOIN (SELECT transaction_id, SUM(amount) AS matched FROM fin.invoice_bank_links
+                             GROUP BY transaction_id) direct ON direct.transaction_id=t.id
                   LEFT JOIN fin.transaction_parts part ON part.transaction_id=t.id
                   LEFT JOIN ops.settings_nodes pc ON pc.id=part.category_id
                   LEFT JOIN ctr.partners p ON p.id=t.partner_id

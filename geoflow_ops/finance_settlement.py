@@ -36,9 +36,9 @@ def rows(cursor):
 def source_record(cur, kind, pk, lock):
     table, amount, direction, date = SOURCES[kind]
     invoice_fields = (
-        ",s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id"
+        ",s.status,s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id"
         if kind == "invoice"
-        else ",s.description,s.office_common"
+        else ",s.description,s.office_common,EXISTS(SELECT 1 FROM fin.transaction_parts part WHERE part.transaction_id=s.id) AS split"
     )
     cur.execute(
         f"""SELECT s.id,s.{amount} AS amount,s.{direction} AS direction,s.{date} AS date,
@@ -115,27 +115,132 @@ def rank_targets(alias, target, options):
     options.sort(key=lambda item: (not item["assigned"], not item["recommended"]))
 
 
-def recommend_documents(cur, alias, source, target, options):
-    direction = "sales" if target == "claim" else "purchase"
-    invoice_type = _semantic_code(alias, f"finance.value.invoice_type.{direction}", direction)
+def direct_candidates(cur, alias, kind, source, target):
+    other = "transaction" if kind == "invoice" else "invoice"
+    table, amount, direction, date = SOURCES[other]
+    code = ("in" if target == "claim" else "out") if other == "transaction" else (
+        "sales" if target == "claim" else "purchase")
+    expected = _semantic_code(alias, f"finance.value.{direction}.{code}", code)
     cancelled = _semantic_code(alias, "finance.value.invoice_status.cancelled", "cancelled")
-    cur.execute("""
-        SELECT i.id,i.written_date,i.total_amount,i.approval_no,c.name AS contract,
-               COALESCE(p.name,i.source_partner_name) AS partner,
-               i.contract_id=%s AS contract_match,i.partner_id=%s AS partner_match,
-               i.total_amount=%s AS amount_match
-        FROM fin.tax_invoices i LEFT JOIN ctr.contracts c ON c.id=i.contract_id
-        LEFT JOIN ctr.partners p ON p.id=i.partner_id
-        WHERE NOT i.is_deleted AND i.my_org_unit_id=%s AND i.invoice_type=%s
-          AND i.status IS DISTINCT FROM %s
-          AND (i.contract_id=%s OR i.partner_id=%s OR
-               (i.total_amount=%s AND abs(i.written_date-%s::date)<=60))
-        ORDER BY contract_match DESC NULLS LAST,partner_match DESC NULLS LAST,
-                 amount_match DESC,abs(i.written_date-%s::date),i.id LIMIT 5
-    """, [source["contract_id"],source["partner_id"],source["amount"],source["my_org_unit_id"],
-          invoice_type,cancelled,source["contract_id"],source["partner_id"],source["amount"],
-          source["date"],source["date"]])
-    invoices = rows(cur)
+    title = "r.description" if other == "transaction" else "r.approval_no"
+    status = "r.status" if other == "invoice" else "NULL::text"
+    bank_fields = (",r.office_common,EXISTS(SELECT 1 FROM fin.transaction_parts part "
+                   "WHERE part.transaction_id=r.id) AS split" if other == "transaction" else "")
+    cur.execute(f"""
+        SELECT r.id,r.{date} AS date,r.{amount} AS total,{title} AS title,{status} AS status,
+               r.updated_at,c.name AS contract,COALESCE(p.name,r.source_partner_name) AS partner,
+               r.source_partner_name,r.partner_id,r.contract_id {bank_fields},
+               COALESCE(b.amount,0) AS assigned,
+               r.{amount}-COALESCE(used.total,0)+COALESCE(b.amount,0) AS available
+        FROM {table} r LEFT JOIN ctr.contracts c ON c.id=r.contract_id
+        LEFT JOIN ctr.partners p ON p.id=r.partner_id
+        LEFT JOIN fin.invoice_bank_links b ON b.{other}_id=r.id AND b.{kind}_id=%s
+        LEFT JOIN (SELECT {other}_id,SUM(amount) AS total FROM fin.invoice_bank_links
+                   GROUP BY {other}_id) used ON used.{other}_id=r.id
+        WHERE NOT r.is_deleted AND r.my_org_unit_id=%s AND r.{direction}=%s
+          AND (r.{amount}>COALESCE(used.total,0) OR b.amount IS NOT NULL)
+        ORDER BY r.{date} DESC,r.id
+    """, [source["id"], source["my_org_unit_id"], expected])
+    result = []
+    for row in rows(cur):
+        row["eligible"] = cancelled not in (source.get("status"), row["status"]) and source["amount"] > 0
+        if not row["eligible"] and not row["assigned"]:
+            continue
+        invoice, bank = (source, row) if kind == "invoice" else (row, source)
+        row["can_fill"] = can_fill_bank(invoice, bank)
+        row["direct"] = True
+        row["version"] = row["updated_at"].isoformat()
+        row["amount_match"] = row["total"] == source["amount"]
+        row["partner_match"] = bool(source["partner_id"] and row["partner_id"] == source["partner_id"])
+        row["contract_match"] = bool(source["contract_id"] and row["contract_id"] == source["contract_id"])
+        row["days"] = abs((row["date"] - source["date"]).days) if row["date"] and source["date"] else None
+        row["recommended"] = direct_recommendation(row)
+        result.append(row)
+    result.sort(key=lambda r: (not r["assigned"], not r["recommended"], not r["amount_match"],
+                               not r["contract_match"], not r["partner_match"],
+                               r["days"] if r["days"] is not None else 10**9))
+    return result
+
+
+def can_fill_bank(invoice, bank):
+    return (not bank["office_common"] and not bank["split"]
+            and not bank["contract_id"] and not bank["partner_id"]
+            and bool(invoice["contract_id"] or invoice["partner_id"]))
+
+
+def direct_recommendation(row):
+    return row["contract_match"] or row["partner_match"] or (
+        row["amount_match"] and row["days"] is not None and row["days"] <= 60
+    )
+
+
+def save_direct(cur, alias, kind, pk, post):
+    """Always lock invoice first, including when the user opened the bank row."""
+    other = UUID(post["candidate"].removeprefix("direct:"))
+    invoice_id, bank_id = (pk, other) if kind == "invoice" else (other, pk)
+    invoice = source_record(cur, "invoice", invoice_id, True)
+    bank = source_record(cur, "transaction", bank_id, True)
+    source, opposite = (invoice, bank) if kind == "invoice" else (bank, invoice)
+    if (post.get("version") != source["updated_at"].isoformat()
+            or post.get("other_version") != opposite["updated_at"].isoformat()):
+        raise ValueError("자료가 변경되었습니다. 새로고침 후 다시 확인하세요.")
+    target = target_kind(alias, "invoice", invoice["direction"])
+    if (not invoice["my_org_unit_id"] or invoice["my_org_unit_id"] != bank["my_org_unit_id"]
+            or not target or target != target_kind(alias, "transaction", bank["direction"])):
+        raise ValueError("같은 귀속회사와 거래 방향만 연결할 수 있습니다.")
+    if post.get("unlink"):
+        cur.execute("DELETE FROM fin.invoice_bank_links WHERE invoice_id=%s AND transaction_id=%s",
+                    [invoice_id, bank_id])
+        if not cur.rowcount:
+            raise ValueError("기존 직접 연결이 없습니다.")
+    else:
+        if invoice["status"] == _semantic_code(alias, "finance.value.invoice_status.cancelled", "cancelled"):
+            raise ValueError("취소된 계산서는 연결할 수 없습니다.")
+        value = positive_amount(post.get("amount", ""))
+        cur.execute("""SELECT
+            COALESCE(SUM(amount) FILTER (WHERE invoice_id=%s AND transaction_id<>%s),0),
+            COALESCE(SUM(amount) FILTER (WHERE transaction_id=%s AND invoice_id<>%s),0)
+            FROM fin.invoice_bank_links WHERE invoice_id=%s OR transaction_id=%s""",
+                    [invoice_id, bank_id, bank_id, invoice_id, invoice_id, bank_id])
+        billed, paid = cur.fetchone()
+        if value > min(invoice["amount"] - billed, bank["amount"] - paid):
+            raise ValueError("계산서 또는 입출금의 직접 연결 가능 금액을 초과했습니다.")
+        if post.get("fill_bank"):
+            from .views_finance import _default_project_id
+
+            if not can_fill_bank(invoice, bank) or value != bank["amount"]:
+                raise ValueError("귀속과 거래처가 비어 있는 통장 거래 전액에만 적용할 수 있습니다.")
+            contract = invoice["contract_id"]
+            if contract:
+                cur.execute("SELECT 1 FROM ctr.contracts WHERE id=%s AND org_unit_id=%s",
+                            [contract, bank["my_org_unit_id"]])
+                if not cur.fetchone():
+                    raise ValueError("계약의 귀속회사를 확인하세요.")
+            cur.execute("""UPDATE fin.transactions SET contract_id=%s,project_id=%s,partner_id=%s
+                           WHERE id=%s""", [contract, _default_project_id(alias, contract),
+                                             invoice["partner_id"], bank_id])
+        cur.execute("""INSERT INTO fin.invoice_bank_links(invoice_id,transaction_id,amount)
+                       VALUES(%s,%s,%s) ON CONFLICT(invoice_id,transaction_id)
+                       DO UPDATE SET amount=EXCLUDED.amount""", [invoice_id, bank_id, value])
+    cur.execute("UPDATE fin.tax_invoices SET updated_at=clock_timestamp() WHERE id=%s", [invoice_id])
+    cur.execute("UPDATE fin.transactions SET updated_at=clock_timestamp() WHERE id=%s", [bank_id])
+
+
+def positive_amount(amount):
+    if not amount.isascii() or not amount.isdigit() or len(amount) > 18 or not int(amount):
+        raise ValueError("연결 금액을 원 단위 양수로 입력하세요.")
+    return int(amount)
+
+
+def recommend_documents(cur, alias, source, target, options, *, popup=False):
+    invoices = []
+    if not popup:
+        for row in direct_candidates(cur, alias, "transaction", source, target):
+            if row["recommended"] and not row["assigned"]:
+                invoices.append(dict(row, written_date=row["date"], total_amount=row["total"],
+                                     approval_no=row["title"]))
+                if len(invoices) == 5:
+                    break
     matches = [str(item["contract_id"]) for item in options if item["recommended"] and item["contract_id"]]
     if source["contract_id"] or source["office_common"]:
         return [], invoices
@@ -175,10 +280,7 @@ def popup_allocations(post, options):
     else:
         if not any(row["id"] == selected and row["eligible"] for row in options):
             raise ValueError
-        amount = post.get("amount", "")
-        if not amount.isascii() or not amount.isdigit() or len(amount) > 18 or not int(amount):
-            raise ValueError
-        current[selected] = int(amount)
+        current[selected] = positive_amount(post.get("amount", ""))
     return current
 
 
@@ -200,16 +302,25 @@ def reconcile(request, kind, record_id):
     alias = require_finance_access(request, write=write)
     if kind not in SOURCES:
         raise Http404
+    popup = request.GET.get("popup") == "1"
     with transaction.atomic(using=alias), connections[alias].cursor() as cur:
+        if write and popup and request.POST.get("candidate", "").startswith("direct:"):
+            try:
+                save_direct(cur, alias, kind, record_id, request.POST)
+            except ValueError as exc:
+                transaction.set_rollback(True, using=alias)
+                return HttpResponseBadRequest(str(exc))
+            return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
         source = source_record(cur, kind, record_id, write)
         target = target_kind(alias, kind, source["direction"])
         if not target:
             return HttpResponseBadRequest("입출금 또는 매출·매입 구분을 확인하세요.")
         options = candidates(cur, target, kind, source)
         rank_targets(alias, target, options)
+        direct = direct_candidates(cur, alias, kind, source, target) if popup and not write else []
         contracts, invoices = [], []
-        if kind == "transaction":
-            contracts, invoices = recommend_documents(cur, alias, source, target, options)
+        if kind == "transaction" and (not write or "accept_contract" in request.POST):
+            contracts, invoices = recommend_documents(cur, alias, source, target, options, popup=popup)
         version = source["updated_at"].isoformat()
         if write:
             if version != request.POST.get("version"):
@@ -286,15 +397,22 @@ def reconcile(request, kind, record_id):
                 [(record_id, pk, value) for pk, value in amounts.items()],
             )
             return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
+    summary = popup_summary(source, options)
+    matched = sum(r["assigned"] for r in direct)
+    summary["candidate_count"] += sum(1 for r in direct if r["recommended"] and not r["assigned"])
+    if matched:
+        summary["related_total"] = matched
     return render(
         request,
-        "geoflow_ops/finance/_source_popup.html" if request.GET.get("popup") == "1" else "geoflow_ops/finance/reconcile.html",
+        "geoflow_ops/finance/_source_popup.html" if popup else "geoflow_ops/finance/reconcile.html",
         {
             "source": source,
             "kind": kind,
             "target": target,
-            "options": options,
-            "summary": popup_summary(source, options),
+            "options": direct + options,
+            "direct_amount": matched,
+            "direct_rest": source["amount"] - matched,
+            "summary": summary,
             "recommended_contracts": contracts,
             "recommended_invoices": invoices,
             "version": version,
@@ -405,6 +523,12 @@ def save_record(request, alias, kind, save):
         cur.execute(f"SELECT 1 FROM fin.confirmed_links WHERE {key}=%s LIMIT 1", [pk])
         linked = bool(cur.fetchone())
         if is_source:
+            cur.execute(f"SELECT 1 FROM fin.invoice_bank_links WHERE {key}=%s LIMIT 1", [pk])
+            direct = bool(cur.fetchone())
+            if direct and kind == "invoice" and request.POST.get("status") == _semantic_code(
+                    alias, "finance.value.invoice_status.cancelled", "cancelled"):
+                return HttpResponseBadRequest("직접 연결을 해제한 뒤 취소하세요.")
+            linked = linked or direct
             post = request.POST.copy()
             for field in ("claim_id", "payment_request_id"):
                 post[field] = str(record[field] or "")
