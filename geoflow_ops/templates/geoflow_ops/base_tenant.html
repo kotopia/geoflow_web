@@ -10,7 +10,7 @@
         <link class="js-stylesheet" href="{% static 'control/css/light.css' %}" rel="stylesheet">
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simple-datatables@9.0.1/dist/style.css">
         <link rel="stylesheet" href="{% static 'geoflow_ops/css/process-timeline-horizontal.css' %}?v=detail-heading-3">
-        <script src="{% static 'control/js/settings.js' %}"></script>
+        {% block theme_settings %}<script src="{% static 'control/js/settings.js' %}"></script>{% endblock %}
         {% block extra_head %}{% endblock %}
         <link rel="stylesheet" href="{% static 'control/css/geoflow-compact.css' %}">
     </head>

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from django.core.paginator import Paginator
-
 from django.db import connections
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -10,6 +9,7 @@ from control.gf_authz.permissions import gf_has_role
 
 from . import finance_pages_v2 as v2
 from .services.entity_access import require_tenant_context
+from .services.finance_lists import filter_sources, period_filter
 from .services.finance_access import can_edit_finance
 
 
@@ -81,26 +81,28 @@ def finance_section(request, section="claims"):
         accounts = [a for a in accounts if str(a.get("org_unit_id") or "") == selected_org]
         cards = [c for c in cards if str(c.get("org_unit_id") or "") == selected_org]
     ledger = {}
+    period = None
+    if section in ("ledger", "invoices"):
+        invoice = section == "invoices"
+        source = invoices if invoice else transactions
+        period = period_filter(request.GET, source, "written_date" if invoice else "date")
+        field = "invoice_type" if invoice else "transaction_type"
+        codes = ("sales", "purchase") if invoice else ("in", "out")
+        directions = {key: v2.legacy._semantic_code(alias, f"finance.value.{field}.{code}", code)
+                      for key, code in zip(("in", "out"), codes)}
+        filtered = filter_sources(request.GET, source, period, invoice=invoice, directions=directions)
+        if invoice:
+            invoices = filtered
+        else:
+            transactions = filtered
     if section == "ledger":
         from .services.ledger_reporting import annual_ledger, category_rules
         rules = category_rules(alias)
-        from django.utils import timezone
-        month = request.GET.get("month", "")
+        month = period["month"]
         direction = request.GET.get("direction", "")
-        if month not in {str(m) for m in range(1, 13)}:
-            month = ""
-        if direction not in ("in", "out"):
-            direction = ""
-        if month:
-            today = timezone.localdate()
-            transactions = [r for r in transactions if r["date"] and r["date"].month == int(month) and r["date"] <= today]
-        if direction:
-            code = v2.legacy._semantic_code(alias, "finance.value.transaction_type."+direction, direction)
-            transactions = [r for r in transactions if r["type"] == code]
         transactions, ledger = annual_ledger(
-            transactions, rules, request.GET.get("year"), request.GET.get("attribution", ""),
-            v2.legacy._semantic_code(alias, "finance.value.transaction_type.in", "in"),
-            v2.legacy._semantic_code(alias, "finance.value.transaction_type.out", "out"),
+            transactions, rules, str(period["year"]), request.GET.get("attribution", ""),
+            directions["in"], directions["out"],
         )
         names = {r["code"]: r["name"] for r in rules if not r.get("active", True)}
         for row in transactions:
@@ -124,6 +126,8 @@ def finance_section(request, section="claims"):
                        settled=sum(r["received" if claim else "paid"] or 0 for r in active),
                        balance=sum(max(r["balance"],0) for r in active))
     size = 30 if request.GET.get("size") == "30" else 15
+    if period:
+        size = {"10": 10, "25": 25, "50": 50}.get(request.GET.get("size"), 10)
     page = Paginator(listing[section], size).get_page(request.GET.get("page"))
     listing[section] = page.object_list
     listing["transactions"] = listing.pop("ledger")
@@ -143,6 +147,9 @@ def finance_section(request, section="claims"):
         "cards": cards,
         **listing,
         "page":page,
+        "period": period,
+        "sizes": (10, 25, 50),
+        "numbers": page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1),
         "query":query.urlencode(),
         "refs": v2._refs(alias),
         "can_write": can_edit_finance(request),

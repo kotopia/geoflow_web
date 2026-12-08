@@ -9,6 +9,7 @@ from django.db import connections, transaction
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from .finance_import_views_v2 import (
     INVOICE_FIELDS,
     _actor,
@@ -23,7 +24,7 @@ from .finance_import_views_v3 import (
 )
 from .finance_import_views_v4 import _choices
 from .finance_pages_v4 import SESSION_KEY
-from .finance_ledger_tools import apply_rules
+from .finance_ledger_tools import apply_rules, suggest_invoices
 from .views_finance import _setting_options
 from .services.ledger_reporting import category_rules
 from .services.entity_access import require_tenant_context
@@ -69,7 +70,7 @@ def _lookup_contract(alias, contract_id):
     if not contract_id:
         return None
     with connections[alias].cursor() as cur:
-        cur.execute("SELECT id::text,client_id::text,org_unit_id::text FROM ctr.contracts WHERE id=%s LIMIT 1", [str(contract_id)])
+        cur.execute(f"SELECT id::text,({BILLING_PARTNER_SQL})::text,org_unit_id::text FROM ctr.contracts c WHERE id=%s LIMIT 1", [str(contract_id)])
         row = cur.fetchone()
     if not row:
         return None
@@ -157,7 +158,7 @@ def _commit_preview(alias, preview, selected, request):
                     continue
                 org_id = contract_org or account_org or global_org
                 if row.get("rule_org") and row["rule_org"] != org_id:
-                    errors[idx] = "규칙의 귀속회사가 달라졌습니다. 해당 회사로 다시 미리보기 하세요."
+                    errors[idx] = "자동 입력의 귀속회사가 달라졌습니다. 해당 회사로 다시 미리보기 하세요."
                     continue
                 if not org_id and import_type == "invoice":
                     org_id = str(payload.get("my_org_unit_id") or "")
@@ -309,6 +310,7 @@ def finance_import(request):
         rows = _apply_global_context(rows, import_type, org_id, account_id, contracts, accounts)
         if import_type == "transaction":
             apply_rules(alias, rows)
+            suggest_invoices(alias, rows)
         matched = sorted(set(mapping).intersection(INVOICE_FIELDS if import_type == "invoice" else TRANSACTION_FIELDS))
         preview = {
             "tenant": alias,

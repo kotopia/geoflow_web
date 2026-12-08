@@ -18,10 +18,10 @@
     var org=form.querySelector(".js-fin-org"),partner=form.querySelector(".js-fin-partner"),hint=form.querySelector(".js-fin-client-hint");
     var orgId=String((meta&&meta.org_unit_id)||""),clientId=String((meta&&meta.client_id)||"");
     if(orgId)setSelect(org,orgId);
-    if(clientId && form.dataset.finPartnerPolicy !== "transaction")setSelect(partner,clientId);
+    if(clientId || form.dataset.finPartnerPolicy==="transaction" || form.dataset.finPartnerPolicy==="invoice")setSelect(partner,clientId);
     if(hint){
-      if(clientId)hint.textContent="계약 발주처: "+String((meta&&meta.client_name)||"선택됨")+(form.dataset.finPartnerPolicy === "transaction" ? " · 실제 거래처를 선택하세요." : " · 필요하면 다른 거래처로 변경할 수 있습니다.");
-      else hint.textContent="이 계약에 등록된 발주처가 없습니다.";
+      if(clientId)hint.textContent="계약 거래처: "+String((meta&&meta.client_name)||"선택됨")+(form.dataset.finPartnerPolicy === "transaction" ? " · 실제 거래처를 선택하세요." : " · 필요하면 다른 거래처로 변경할 수 있습니다.");
+      else hint.textContent="계약의 거래처를 확인하세요.";
     }
   }
   async function applyContract(form){
@@ -34,12 +34,13 @@
     var o=selectedOption(c);
     var fallback={client_id:o?o.dataset.clientId||"":"",org_unit_id:o?o.dataset.orgUnitId||"":"",client_name:""};
     applyContractMeta(form,fallback);
+    const initialPartner=form.querySelector(".js-fin-partner")?.value;
     try{
       var r=await fetch("/finance/contracts/"+encodeURIComponent(c.value)+"/defaults/",{credentials:"same-origin",headers:{"X-Requested-With":"XMLHttpRequest"}});
       if(!r.ok)return;
       var data=await r.json();
       if(String(c.value)!==String(data.contract_id||""))return;
-      applyContractMeta(form,data);
+      if(form.querySelector(".js-fin-partner")?.value===initialPartner)applyContractMeta(form,data);
     }catch(e){}
   }
   function applyAccount(form){var a=form.querySelector(".js-fin-account"),org=form.querySelector(".js-fin-org");if(!a||!a.value)return;var o=selectedOption(a),orgId=o?o.dataset.orgUnitId||"":"";if(orgId)setSelect(org,orgId);}
@@ -109,7 +110,10 @@
     document.querySelectorAll("[data-fin-create]").forEach(function(b){b.addEventListener("click",function(){var m=document.querySelector(b.dataset.target);if(m)prepareModal(m,b,false);});});
     document.querySelectorAll("[data-fin-edit]").forEach(function(b){b.addEventListener("click",function(){var m=document.querySelector(b.dataset.target);if(m)prepareModal(m,b,true);});});
     document.querySelectorAll("[data-fin-attachment-upload]").forEach(function(b){b.addEventListener("click",function(){var p=b.closest("[data-fin-attachment-panel]");uploadAttachment(p).catch(function(e){var s=p.querySelector("[data-fin-attachment-status]");if(s)s.textContent=e.message||"업로드 실패";});});});
-    document.querySelectorAll("[data-fin-attachment-download]").forEach(function(b){b.addEventListener("click",function(){downloadAttachment(b.closest("[data-fin-attachment-panel]"));});});
+    document.addEventListener("click", event => {
+      const button = event.target.closest("[data-fin-attachment-download]");
+      if (button) downloadAttachment(button.closest("[data-fin-attachment-panel]"));
+    });
     document.querySelectorAll("[data-fin-import-open]").forEach(function(b){b.addEventListener("click",function(){var f=document.querySelector("[data-fin-import-frame]");if(f)f.src=window.location.origin+"/finance/import/?modal=1&import_type="+encodeURIComponent(b.dataset.importType||"transaction");});});
     window.addEventListener("message", function(event) {
       const frame = document.querySelector("[data-fin-import-frame]");

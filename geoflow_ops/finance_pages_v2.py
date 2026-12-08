@@ -5,10 +5,12 @@ from uuid import UUID
 
 from django.contrib import messages
 from django.db import connections, transaction
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
+from django.urls import reverse
 from django.shortcuts import redirect, render
 
 from control.gf_authz.permissions import gf_has_role
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from . import views_finance as legacy
 from .services.entity_access import require_tenant_context
 from .services.finance_access import can_edit_finance
@@ -47,7 +49,7 @@ def _client_id_from_contract(alias, contract_id):
     if not contract_id:
         return None
     with connections[alias].cursor() as cur:
-        cur.execute("SELECT client_id::text FROM ctr.contracts WHERE id=%s LIMIT 1", [str(contract_id)])
+        cur.execute(f"SELECT ({BILLING_PARTNER_SQL})::text FROM ctr.contracts c WHERE id=%s LIMIT 1", [str(contract_id)])
         row = cur.fetchone()
     return row[0] if row and row[0] else None
 
@@ -84,11 +86,11 @@ def _master_data(alias):
         ]
 
         cur.execute(
-            """
-            SELECT c.id::text,COALESCE(c.code,''),c.name,c.client_id::text,COALESCE(p.name,''),
+            f"""
+            SELECT c.id::text,COALESCE(c.code,''),c.name,({BILLING_PARTNER_SQL})::text,COALESCE(p.name,''),
                    c.org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),c.start_date,c.end_date
               FROM ctr.contracts c
-              LEFT JOIN ctr.partners p ON p.id=c.client_id
+              LEFT JOIN ctr.partners p ON p.id=({BILLING_PARTNER_SQL})
               LEFT JOIN ops.my_org_units o ON o.id=c.org_unit_id
              ORDER BY COALESCE(c.start_date,c.end_date) DESC NULLS LAST,c.code DESC,c.name
             """
@@ -184,8 +186,11 @@ def _rows(alias, section=None, *, contract_id=""):
                        COALESCE(p.name,i.source_partner_name,''),i.contract_id::text,COALESCE(k.name,''),
                        i.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),i.claim_id::text,i.payment_request_id::text,
                        i.supply_amount,i.vat_amount,i.total_amount,COALESCE(i.approval_no,''),COALESCE(i.status,''),
-                       COALESCE(i.memo,''),COALESCE(i.source_type,'manual'),i.attachment_id::text
+                       COALESCE(i.memo,''),COALESCE(i.source_type,'manual'),i.attachment_id::text,
+                       links.allocated,i.source_partner_name
                   FROM fin.tax_invoices i
+                  LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated FROM fin.confirmed_links
+                             WHERE invoice_id IS NOT NULL GROUP BY invoice_id) links ON links.invoice_id=i.id
                   LEFT JOIN ctr.partners p ON p.id=i.partner_id
                   LEFT JOIN ctr.contracts k ON k.id=i.contract_id
                   LEFT JOIN ops.my_org_units o ON o.id=i.my_org_unit_id
@@ -198,7 +203,7 @@ def _rows(alias, section=None, *, contract_id=""):
                 {"id": r[0], "written_date": r[1], "issued_date": r[2], "type": r[3], "partner_id": r[4] or "",
                  "partner": r[5], "contract_id": r[6] or "", "contract": r[7], "org_unit_id": r[8] or "", "org_unit": r[9],
                  "claim_id": r[10] or "", "payment_request_id": r[11] or "", "supply": r[12], "vat": r[13], "total": r[14],
-                 "approval_no": r[15], "status": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or ""}
+                 "approval_no": r[15], "status": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "allocated": r[20], "original_partner": r[21] or ""}
                 for r in cur.fetchall()
             ]
 
@@ -237,8 +242,11 @@ def _rows(alias, section=None, *, contract_id=""):
                        COALESCE(t.description,''),CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),
                        t.claim_id::text,t.payment_request_id::text,COALESCE(pc.code,t.category_code,''),COALESCE(t.evidence_type,''),
                        COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,COALESCE(part.office,t.office_common),t.import_batch_id::text,
-                       t.source_partner_name,part.line,t.amount,t.updated_at
+                       t.source_partner_name,part.line,t.amount,t.updated_at,
+                       links.allocated
                   FROM fin.transactions t
+                  LEFT JOIN (SELECT transaction_id, SUM(amount) AS allocated FROM fin.confirmed_links
+                             WHERE transaction_id IS NOT NULL GROUP BY transaction_id) links ON links.transaction_id=t.id
                   LEFT JOIN fin.transaction_parts part ON part.transaction_id=t.id
                   LEFT JOIN ops.settings_nodes pc ON pc.id=part.category_id
                   LEFT JOIN ctr.partners p ON p.id=t.partner_id
@@ -256,7 +264,7 @@ def _rows(alias, section=None, *, contract_id=""):
                  "account_id": r[6] or "", "account": r[7], "description": r[8], "contract_id": r[9] or "", "contract": r[10],
                  "org_unit_id": r[11] or "", "org_unit": r[12], "claim_id": r[13] or "", "payment_request_id": r[14] or "",
                  "category": r[15], "evidence": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "office_common": r[20], "batch": r[21],
-                 "original_partner": r[22] or "", "line": r[23], "original_amount": r[24], "version": r[25].isoformat()}
+                 "original_partner": r[22] or "", "line": r[23], "original_amount": r[24], "version": r[25].isoformat(), "allocated": r[26]}
                 for r in cur.fetchall()
             ]
     return claims, invoices, payments, transactions
@@ -382,6 +390,8 @@ def invoice_save(request):
                     params + [legacy._actor(request)])
                 record_id = cur.fetchone()[0]
                 messages.success(request, "세금계산서를 등록했습니다.")
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"url": reverse("tenant:finance_reconcile", args=["invoice", record_id])})
     if request.POST.get("connect"):
         return redirect("tenant:finance_reconcile",kind="invoice",record_id=record_id)
     return redirect("tenant:finance_invoices")
@@ -448,6 +458,8 @@ def transaction_save(request):
                     params + [bool(office), legacy._actor(request)])
                 record_id = cur.fetchone()[0]
                 messages.success(request, "입출금 내역을 등록했습니다.")
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"url": reverse("tenant:finance_reconcile", args=["transaction", record_id])})
     if request.POST.get("connect"):
         return redirect("tenant:finance_reconcile",kind="transaction",record_id=record_id)
     return redirect("tenant:finance_ledger")

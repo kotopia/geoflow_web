@@ -11,6 +11,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from control.gf_authz.permissions import gf_has_role
 
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from . import finance_pages_v2 as v2
 from . import finance_pages_v4 as v4
 from . import views_finance as legacy_views
@@ -127,10 +128,10 @@ def contract_defaults(request, contract_id):
     alias = require_tenant_context(request)
     with connections[alias].cursor() as cur:
         cur.execute(
-            """
-            SELECT c.client_id::text, COALESCE(p.name,''), c.org_unit_id::text, COALESCE(o.name,'')
+            f"""
+            SELECT ({BILLING_PARTNER_SQL})::text, COALESCE(p.name,''), c.org_unit_id::text, COALESCE(o.name,'')
               FROM ctr.contracts c
-              LEFT JOIN ctr.partners p ON p.id=c.client_id
+              LEFT JOIN ctr.partners p ON p.id=({BILLING_PARTNER_SQL})
               LEFT JOIN ops.my_org_units o ON o.id=c.org_unit_id
              WHERE c.id=%s LIMIT 1
             """,

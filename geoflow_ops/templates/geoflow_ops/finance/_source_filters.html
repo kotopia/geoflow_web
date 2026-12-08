@@ -1,0 +1,39 @@
+<form class="card card-body mb-2 py-2" method="get" id="source-filters">
+ <div class="d-flex align-items-center flex-wrap gap-2">
+  <div class="btn-group" aria-label="거래 구분">
+   <button type="button" data-direction="" class="btn btn-outline-primary">전체</button>
+   <button type="button" data-direction="in" class="btn btn-outline-primary">{% if ledger %}입금{% else %}매출{% endif %}</button>
+   <button type="button" data-direction="out" class="btn btn-outline-primary">{% if ledger %}출금{% else %}매입{% endif %}</button>
+  </div>
+  <input type="hidden" name="direction" value="{{ request.GET.direction }}">
+  <input type="hidden" name="size" value="{{ page.paginator.per_page }}">
+  {% if request.GET.org %}<input type="hidden" name="org" value="{{ request.GET.org }}">{% endif %}
+  <select class="form-select w-auto" name="link" aria-label="연결 상태">
+   <option value="">전체 상태</option><option value="none" {% if request.GET.link == 'none' %}selected{% endif %}>미연결</option>
+   <option value="partial" {% if request.GET.link == 'partial' %}selected{% endif %}>부분 연결</option>
+   <option value="full" {% if request.GET.link == 'full' %}selected{% endif %}>연결 완료</option>
+  </select>
+  {% if ledger %}<select name="attribution" class="form-select" style="width:10rem" aria-label="귀속">
+    <option value="">전체 귀속</option><option value="office" {% if ledger.attribution == 'office' %}selected{% endif %}>사무실 공통</option>
+    <option value="unassigned" {% if ledger.attribution == 'unassigned' %}selected{% endif %}>미지정</option>
+    {% for c in contracts %}<option value="{{ c.id }}" {% if ledger.attribution == c.id %}selected{% endif %}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
+  </select>{% endif %}
+  <input type="search" class="form-control" style="width:13rem" name="q" aria-label="검색어" placeholder="사업명, 거래처, 메모 검색" value="{{ request.GET.q }}">
+  <button type="submit" class="btn btn-outline-secondary">조회</button>
+  <div class="ms-auto d-flex align-items-center gap-1 flex-wrap" aria-label="조회 기간">
+   <div class="btn-group me-1">
+    <button type="button" data-unit="month" class="btn btn-outline-primary {% if period.month %}active{% endif %}" aria-pressed="{{ period.month|yesno:'true,false,false' }}">월간</button>
+    <button type="button" data-unit="year" class="btn btn-outline-primary {% if not period.month %}active{% endif %}" aria-pressed="{{ period.month|yesno:'false,true,true' }}">연간</button>
+   </div>
+   <select name="year" aria-label="조회 연도" class="form-select w-auto">
+    {% for y in period.years %}<option value="{{ y|stringformat:'d' }}" {% if period.year == y %}selected{% endif %}>{{ y|stringformat:'d' }}년</option>{% endfor %}
+   </select>
+   <select name="month" aria-label="조회 월" class="form-select w-auto">
+    <option value="">전체 월</option>{% for m in period.months %}<option value="{{ m }}" {% if period.month == m %}selected{% endif %}>{{ m }}월</option>{% endfor %}
+   </select>
+   <button type="button" class="btn btn-outline-secondary" data-step="-1" aria-label="이전 기간">‹</button>
+   <button type="button" class="btn btn-outline-secondary" data-step="1" aria-label="다음 기간">›</button>
+  </div>
+ </div>
+ {% if request.GET.id %}<a href="?year={{ period.year|stringformat:'d' }}">선택한 계산서만 표시 중 · 연간 전체 보기</a>{% endif %}
+</form>

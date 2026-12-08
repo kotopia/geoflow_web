@@ -10,6 +10,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from .services.finance_contracts import BILLING_PARTNER_SQL
 from .finance_import_views_v2 import (
     INVOICE_FIELDS,
     _actor,
@@ -32,10 +33,10 @@ def _choices(alias):
         cur.execute("SELECT id::text,COALESCE(NULLIF(trim(label),''),name),COALESCE(biz_no,'') FROM ops.my_org_units ORDER BY name")
         org_units = [{"id": r[0], "name": r[1], "biz_no": r[2]} for r in cur.fetchall()]
         cur.execute(
-            """
-            SELECT c.id::text,COALESCE(c.code,''),c.name,c.client_id::text,COALESCE(p.name,''),c.org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
+            f"""
+            SELECT c.id::text,COALESCE(c.code,''),c.name,({BILLING_PARTNER_SQL})::text,COALESCE(p.name,''),c.org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM ctr.contracts c
-              LEFT JOIN ctr.partners p ON p.id=c.client_id
+              LEFT JOIN ctr.partners p ON p.id=({BILLING_PARTNER_SQL})
               LEFT JOIN ops.my_org_units o ON o.id=c.org_unit_id
              ORDER BY COALESCE(c.start_date,c.end_date) DESC NULLS LAST,c.code DESC,c.name
             """

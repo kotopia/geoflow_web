@@ -1,16 +1,17 @@
 {% extends "geoflow_ops/base_tenant.html" %}
 {% load static humanize finance_tags %}
+{% block theme_settings %}{% if not period %}{{ block.super }}{% endif %}{% endblock %}
 {% block title %}Finance | GeoFlow{% endblock %}
 {% block content %}
 {% include "geoflow_ops/finance/_nav.html"  %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
     <h1 class="h3 mb-1">{% if finance_section == 'dashboard' %}대장·현황{% elif finance_section == 'claims' %}청구/지급{% elif finance_section == 'invoices' %}세금계산서{% elif finance_section == 'payments' %}청구/지급{% elif finance_section == 'ledger' %}입출금대장{% elif finance_section == 'balance' %}미수·미지급{% else %}계좌·카드{% endif %}</h1>
-    <div class="text-muted">우리회사 귀속조직 · 계약 · 거래처를 연결한 Finance 관리</div>
+    {% if not period %}<div class="text-muted">우리회사 귀속조직 · 계약 · 거래처를 연결한 Finance 관리</div>{% endif %}
   </div>
   <div class="d-flex gap-2">
-    {% if finance_section == 'invoices' or finance_section == 'ledger' %}
-      <button class="btn btn-outline-primary btn-sm" type="button" data-fin-import-open data-import-type="{% if finance_section == 'invoices' %}invoice{% else %}transaction{% endif %}" data-bs-toggle="modal" data-bs-target="#financeImportModal">{% if finance_section == 'ledger' %}엑셀 가져오기{% else %}Excel 가져오기{% endif %}</button>
+    {% if period and can_write %}
+      <button class="btn btn-outline-primary btn-sm" type="button" data-fin-import-open data-import-type="{% if finance_section == 'invoices' %}invoice{% else %}transaction{% endif %}" data-bs-toggle="modal" data-bs-target="#financeImportModal">엑셀 가져오기</button>
     {% endif %}
     {% if finance_section == 'claims' and can_write %}<a class="btn btn-primary btn-sm" href="{% url 'tenant:finance_claim_create' %}">청구 등록</a>{% endif %}
     {% if finance_section == 'invoices' and can_write %}<button class="btn btn-primary btn-sm" data-fin-create data-target="#invoiceModal">세금계산서 등록</button>{% endif %}
@@ -30,6 +31,7 @@
 {% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}{% endif %}
 
 
+{% if period %}{% include "geoflow_ops/finance/_source_filters.html" %}{% endif %}
 {% if finance_section == 'claims' %}
 <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
 <thead><tr><th>청구일</th><th>사업명</th><th>청구처</th><th class="text-end">청구액</th><th class="text-end">수금액</th><th class="text-end">미수금</th><th>귀속회사</th><th>상태</th></tr></thead><tbody>
@@ -42,7 +44,33 @@
 {% endif %}
 
 {% if finance_section == 'invoices' %}
-<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>작성일</th><th>귀속회사</th><th>구분</th><th>거래처</th><th>계약</th><th class="text-end">합계</th><th>승인번호</th><th>상태</th><th>증빙</th><th></th></tr></thead><tbody>{% for r in invoices %}<tr tabindex="0" data-fin-row><td>{{ r.written_date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td data-ref-field="finance.invoice_type">{{ r.type|default:'-' }}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}</td><td class="text-end">{{ r.total|intcomma }}</td><td>{{ r.approval_no|default:'-' }}</td><td data-ref-field="finance.invoice_status">{{ r.status|default:'-' }}</td><td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td><td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'invoice' r.id %}">계산서 보기 · 연결</a> {% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="invoice" data-target="#invoiceModal" data-id="{{ r.id }}" data-written-date="{{ r.written_date|date:'Y-m-d' }}" data-issued-date="{{ r.issued_date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-partner-id="{{ r.partner_id }}" data-contract-id="{{ r.contract_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-approval-no="{{ r.approval_no|escape }}" data-supply="{{ r.supply }}" data-vat="{{ r.vat }}" data-total="{{ r.total }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button> <form method="post" action="{% url 'tenant:finance_record_delete' 'invoice' r.id %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 세금계산서가 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr>
+<th>작성일</th>
+<th>귀속회사</th>
+<th>구분</th>
+<th>사업명</th>
+<th>거래처</th><th class="text-end">합계</th>
+<th>승인번호</th>
+<th>상태</th>
+<th>증빙</th>
+<th>연결 상태</th></tr></thead>
+<tbody>
+{% for r in invoices %}
+<tr tabindex="0" data-source-row="invoice" data-raw="{{ r.original_partner }}" data-note="{{ r.memo }}" data-in="{{ r.incoming|yesno:'1,0' }}" data-name="{{ r.partner }}" data-amount="{{ r.total|intcomma }}">
+<td>{{ r.written_date|date:'Y-m-d' }}</td>
+<td>{{ r.org_unit|default:'-' }}</td>
+<td class="{% if r.incoming %}text-primary{% else %}text-danger{% endif %}" data-ref-field="finance.invoice_type">{{ r.type|default:'-' }}</td>
+<td>{% if can_write %}<button type="button" data-field="contract_id">{{ r.contract|default:"사업 선택" }}</button>{% else %}{{ r.contract|default:"—" }}{% endif %}</td>
+<td>{% if can_write %}<button type="button" data-field="partner_id">{{ r.partner|default:"거래처 선택" }}</button>{% else %}{{ r.partner|default:"—" }}{% endif %}</td>
+<td class="text-end {% if r.incoming %}text-primary{% else %}text-danger{% endif %}">{{ r.total|intcomma }}</td>
+<td>{{ r.approval_no|default:'-' }}</td><td data-ref-field="finance.invoice_status">{{ r.status|default:'-' }}</td>
+<td>{% if r.attachment_id %}<span class="badge bg-success">첨부</span>{% else %}-{% endif %}</td>
+<td>{% include 'geoflow_ops/finance/_link_state.html' %}<div hidden data-source-actions><a class="btn btn-sm btn-outline-primary" href="{% url 'tenant:finance_reconcile' 'invoice' r.id %}">추천/연결</a> {% if can_write %}
+<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="invoice" data-target="#invoiceModal" data-id="{{ r.id }}" data-written-date="{{ r.written_date|date:'Y-m-d' }}" data-issued-date="{{ r.issued_date|date:'Y-m-d' }}" data-type="{{ r.type }}" data-partner-id="{{ r.partner_id }}" data-contract-id="{{ r.contract_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-claim-id="{{ r.claim_id }}" data-payment-id="{{ r.payment_request_id }}" data-approval-no="{{ r.approval_no|escape }}" data-supply="{{ r.supply }}" data-vat="{{ r.vat }}" data-total="{{ r.total }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}" data-attachment-id="{{ r.attachment_id }}">수정</button>
+<form method="post" action="{% url 'tenant:finance_record_delete' 'invoice' r.id %}" onsubmit="return confirm('삭제함으로 이동하시겠습니까?')" class="d-inline">{% csrf_token %}
+<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}</div></td></tr>
+{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 세금계산서가 없습니다.</td></tr>{% endfor %}
+</tbody></table></div></div>
 {% endif %}
 
 {% if finance_section == 'payments' %}
@@ -56,6 +84,7 @@
 {% endif %}
 
 
+{% if period %}{% include "geoflow_ops/finance/_source_footer.html" %}{% else %}
 <nav aria-label="목록 페이지" class="d-flex align-items-center gap-3 mb-4">
 {% if page.has_previous %}<a href="?{{ query }}&amp;page={{ page.previous_page_number }}">이전</a>{% endif %}
 <span>{{ page.number }} / {{ page.paginator.num_pages }} · {{ page.paginator.count }}건</span>
@@ -64,7 +93,7 @@
 {% if ledger.month %}<input type="hidden" name="month" value="{{ ledger.month }}">{% endif %}
 {% if ledger.direction %}<input type="hidden" name="direction" value="{{ ledger.direction }}">{% endif %}{% if outstanding %}<input type="hidden" name="outstanding" value="1">{% endif %}
 {% if ledger.batch %}<input type="hidden" name="batch" value="{{ ledger.batch }}">{% endif %}{% if ledger %}<input type="hidden" name="year" value="{{ ledger.year|stringformat:'d' }}"><input type="hidden" name="attribution" value="{{ ledger.attribution }}">{% endif %}
-<select name="size" aria-label="페이지당 건수" onchange="this.form.submit()"><option value="15">15개씩</option><option value="30" {% if page.paginator.per_page == 30 %}selected{% endif %}>30개씩</option></select></form></nav>
+<select name="size" aria-label="페이지당 건수" onchange="this.form.submit()"><option value="15">15개씩</option><option value="30" {% if page.paginator.per_page == 30 %}selected{% endif %}>30개씩</option></select></form></nav>{% endif %}
 {% if can_write %}
 
 <div class="modal fade" id="invoiceModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><form method="post" action="{% url 'tenant:finance_invoice_save' %}" data-fin-money-form data-fin-partner-policy="invoice">{% csrf_token %}<input type="hidden" name="record_id"><div class="modal-header"><h5 class="modal-title">세금계산서</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="row g-3"><div class="col-md-7"><label class="form-label">사업명 (계약)</label><select name="contract_id" class="form-select js-fin-contract"><option value="">검색 또는 선택</option>{% for c in contracts %}<option value="{{ c.id }}" data-client-id="{{ c.client_id }}" data-org-unit-id="{{ c.org_unit_id }}">{{ c.code }} · {{ c.name }}</option>{% endfor %}</select></div><div class="col-md-5"><label class="form-label">귀속회사 *</label><select name="my_org_unit_id" class="form-select js-fin-org" required><option value="">선택</option>{% for o in org_units %}<option value="{{ o.id }}">{{ o.label|default:o.name }}</option>{% endfor %}</select></div><div class="col-md-4"><label class="form-label">구분 *</label><select name="invoice_type" class="form-select js-fin-direction" required><option value="">선택</option>{% for o in refs|dict_get:'finance.invoice_type' %}<option value="{{ o.code }}" data-system-key="{{ o.system_key }}">{{ o.name }}</option>{% endfor %}</select></div><div class="col-md-8"><label class="form-label">거래처</label><select name="partner_id" class="form-select js-fin-partner"><option value="">선택</option>{% for p in partners %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select><div class="form-text js-fin-client-hint"></div></div><div class="col-md-3"><label class="form-label">작성일</label><input type="date" name="written_date" class="form-control"></div><div class="col-md-3"><label class="form-label">발행일</label><input type="date" name="issued_date" class="form-control"></div><div class="col-md-3"><label class="form-label">상태</label><select name="status" class="form-select"><option value="">선택</option>{% for o in refs|dict_get:'finance.invoice_status' %}<option value="{{ o.code }}">{{ o.name }}</option>{% endfor %}</select></div><div class="col-md-3"><label class="form-label">승인번호</label><input name="approval_no" class="form-control"></div><div class="col-md-4"><label class="form-label">공급가액</label><input name="supply_amount" class="form-control" value="0" data-fin-supply></div><div class="col-md-4"><label class="form-label">부가세</label><input name="vat_amount" class="form-control" value="0" data-fin-vat></div><div class="col-md-4"><label class="form-label">합계</label><input name="total_amount" class="form-control" value="0" data-fin-total></div><div class="col-12"><label class="form-label">비고</label><textarea name="memo" class="form-control"></textarea></div><div class="col-12 border-top pt-3 d-none" data-fin-attachment-panel data-record-type="invoice"><label class="form-label">증빙첨부</label><div class="d-flex gap-2 flex-wrap"><input type="file" class="form-control" style="max-width:420px" data-fin-attachment-file><button type="button" class="btn btn-outline-primary" data-fin-attachment-upload>업로드/교체</button><button type="button" class="btn btn-outline-secondary" data-fin-attachment-download>다운로드</button></div><div class="small text-muted mt-1" data-fin-attachment-status>수정 화면에서 증빙을 첨부할 수 있습니다.</div></div></div></div><div class="modal-footer"><button class="btn btn-outline-primary" name="connect" value="1">저장 후 연결</button><button class="btn btn-primary">저장</button></div></form></div></div></div>
@@ -76,8 +105,8 @@
 
 <div class="modal fade" id="financeImportModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">{% if finance_section == 'ledger' %}입출금대장 · 엑셀 가져오기{% else %}Excel 가져오기{% endif %}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-0" style="height:78vh;overflow:hidden"><iframe title="Finance Excel 가져오기" data-fin-import-frame style="display:block;border:0;width:100%;height:100%"></iframe></div></div></div></div>
 
-<dialog class="fin-drawer" aria-label="상세 내역"><div class="fin-head"><h2>상세 내역</h2><form method="dialog"><button class="btn-close" aria-label="닫기"></button></form></div><dl></dl><div class="d-flex gap-2 flex-wrap" data-actions></div></dialog>
+{% if not period %}<dialog class="fin-drawer" aria-label="상세 내역"><div class="fin-head"><h2>상세 내역</h2><form method="dialog"><button class="btn-close" aria-label="닫기"></button></form></div><dl></dl><div class="d-flex gap-2 flex-wrap" data-actions></div></dialog>{% endif %}
 <script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=ledger-results"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=source-list"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}"></script>{% endif %}{% endblock %}

@@ -1,0 +1,1 @@
+<button type="button" data-detail-open class="btn btn-sm {% if r.link_state == 'full' %}btn-outline-success{% elif r.link_state == 'partial' %}btn-outline-primary{% else %}btn-outline-secondary{% endif %}">{% if r.link_state == 'full' %}연결 완료{% elif r.link_state == 'partial' %}부분 연결{% else %}미연결{% endif %}</button>
