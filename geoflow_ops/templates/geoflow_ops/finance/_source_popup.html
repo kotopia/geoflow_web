@@ -21,12 +21,14 @@
  </dl>
 </div>
 <div class="d-flex align-items-center gap-2 text-center mb-3" data-flow>
- <b {% if assigned %}class="current"{% endif %}>{% if target == 'claim' %}청구{% else %}지급{% endif %}<small>{% if assigned %}{{ summary.target_total|intcomma }}원{% else %}확인 필요{% endif %}</small></b>→
+ <b {% if assigned %}class="current"{% endif %}>{% if target == 'claim' %}청구{% else %}지급{% endif %}<small>{% if assigned %}{{ summary.target_total|intcomma }}원{% else %}미연결{% endif %}</small></b>→
  <b {% if kind == 'invoice' or summary.related_total %}class="current"{% endif %}>세금계산서<small>{% if kind == 'invoice' %}{{ source.amount|intcomma }}원{% elif summary.related_total %}{{ summary.related_total|intcomma }}원{% else %}확인 필요{% endif %}</small></b>→
  <b {% if kind == 'transaction' or summary.related_total %}class="current"{% endif %}>{% if target == 'claim' %}입금{% else %}출금{% endif %}<small>{% if kind == 'transaction' %}{{ source.amount|intcomma }}원{% elif summary.related_total %}{{ summary.related_total|intcomma }}원{% else %}확인 필요{% endif %}</small></b>
 </div>
 <div data-detail>
- <div class="notice">{% if assigned %}이 내역의 연결 금액 {{ assigned|intcomma }}원 · 잔액 {{ summary.remaining|intcomma }}원
+ <div class="notice">{% if direct_amount %}직접 연결 {{ direct_amount|intcomma }}원 · 잔액 {{ direct_rest|intcomma }}원
+ {% if assigned %}<small class="d-block">{% if target == 'claim' %}청구{% else %}지급{% endif %} 배분 {{ assigned|intcomma }}원 · 배분 잔액 {{ summary.remaining|intcomma }}원</small>{% endif %}
+ {% elif assigned %}이 내역의 연결 금액 {{ assigned|intcomma }}원 · 잔액 {{ summary.remaining|intcomma }}원
  <small class="d-block">다른 단계의 금액은 연결된 {% if target == 'claim' %}청구{% else %}지급 요청{% endif %} 기준 합계입니다.</small>
  {% elif summary.candidate_count %}후보가 {{ summary.candidate_count }}건입니다. 사업명과 금액을 확인하고 선택하세요.
  {% else %}추천 후보가 없습니다. 추천/연결에서 직접 검색할 수 있습니다.{% endif %}</div>
@@ -40,17 +42,19 @@
   <strong>{% if target == 'claim' %}청구{% else %}지급{% endif %} 및 {% if kind == 'transaction' %}세금계산서{% elif target == 'claim' %}입금{% else %}출금{% endif %} 내역</strong>
   <small class="text-muted">같은 회사 · 같은 거래 방향</small>
  </div>
- <form id="allocation-form" method="post" data-kind="{{ kind }}" data-rest="{{ summary.remaining|stringformat:'d' }}">
+ <form id="allocation-form" method="post" data-kind="{{ kind }}" data-direct-rest="{{ direct_rest|stringformat:'d' }}" data-rest="{{ summary.remaining|stringformat:'d' }}">
   {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
-  <input type="search" class="form-control mb-2" aria-label="사업명 또는 거래처 직접 검색" placeholder="사업명 또는 거래처 직접 검색">
+  <input type="hidden" name="other_version">
+  <input type="search" class="form-control mb-2" aria-label="사업명·거래처·적요·금액 검색" placeholder="사업명·거래처·적요·금액 검색">
   <div data-cards>
   {% for row in options %}{% if row.eligible or row.assigned %}
    <label class="choice d-flex align-items-center gap-3 mb-2" {% if not row.recommended and not row.assigned %}hidden{% endif %}>
-    <input type="radio" name="candidate" value="{{ row.id }}" data-available="{{ row.available|stringformat:'d' }}" data-initial="{{ row.assigned|stringformat:'d' }}" {% if not row.eligible %}data-inactive{% endif %}>
-    <span><strong>{{ row.contract|default:row.title|default:"사업명 미지정" }}</strong>
-     <small class="d-block text-muted">{{ row.partner|default:"—" }} · {{ row.title }} · {{ row.date|date:"m.d" }}{% if row.is_deleted %} (삭제함){% endif %}</small></span>
+    <input type="radio" name="candidate" value="{% if row.direct %}direct:{% endif %}{{ row.id }}" {% if row.direct %}data-version="{{ row.version }}" {% if row.can_fill %}data-bank-total="{% if kind == 'transaction' %}{{ source.amount|stringformat:'d' }}{% else %}{{ row.total|stringformat:'d' }}{% endif %}"{% endif %}{% endif %} data-available="{{ row.available|stringformat:'d' }}" data-initial="{{ row.assigned|stringformat:'d' }}" {% if not row.eligible %}data-inactive{% endif %}>
+    <span><small class="badge bg-light text-dark me-1">{% if row.direct %}{% if kind == 'transaction' %}세금계산서{% elif target == 'claim' %}입금{% else %}출금{% endif %}{% elif target == 'claim' %}청구{% else %}지급{% endif %}</small><strong>{{ row.contract|default:row.title|default:"사업명 미지정" }}</strong>
+     <small class="d-block text-muted">{{ row.partner|default:"—" }}{% if row.title and row.title != row.contract %} · {{ row.title }}{% endif %} · {{ row.date|date:"Y.m.d" }}{% if row.source_partner_name %}<span hidden>{{ row.source_partner_name }}</span>{% endif %}{% if row.is_deleted %} (삭제함){% endif %}</small></span>
     <span class="ms-auto text-end text-nowrap">{{ row.total|intcomma }}원
      <small class="d-block text-primary">{% if row.assigned %}연결 {{ row.assigned|intcomma }}원{% else %}{% if row.partner_match %}거래처 · {% elif row.contract_match %}계약 · {% elif row.date_match %}날짜 · {% endif %}금액 {% if row.amount_match %}일치{% else %}다름{% endif %}{% endif %}</small>
+     {% if row.direct and row.days != None %}<small class="d-block text-muted">{{ row.days }}일 차이</small>{% endif %}
      {% if row.related_amount %}<small class="d-block">{% if kind == 'transaction' %}계산서{% elif target == 'claim' %}입금{% else %}출금{% endif %} {{ row.related_amount|intcomma }}원</small>{% endif %}
     </span>
    </label>
@@ -59,8 +63,9 @@
   </div>
   <button type="button" data-all class="btn btn-link btn-sm px-0">전체 보기</button>
   {% if can_write %}
+  <label hidden class="d-block mt-2"><input type="checkbox" name="fill_bank" value="1" disabled> 통장 거래의 빈 귀속·거래처에 계산서 정보 적용</label>
   <label class="d-flex align-items-center gap-2 my-3">연결 금액<input name="amount" inputmode="numeric" class="form-control ms-auto w-25 text-end" style="min-width:10rem" disabled>원</label>
-  <div class="notice d-flex justify-content-between">{% if kind == 'invoice' %}계산서{% else %}거래{% endif %} 잔액 <strong data-balance>{{ summary.remaining|intcomma }}원</strong></div>
+  <div class="notice d-flex justify-content-between"><span data-balance-label>연결 잔액</span> <strong data-balance>{{ summary.remaining|intcomma }}원</strong></div>
   <div class="mt-2 d-flex align-items-center"><small class="text-muted" role="status">연결할 후보를 선택하세요.</small>
    <button class="btn btn-sm btn-outline-danger ms-auto" name="unlink" value="1" type="submit" hidden>연결 해제</button></div>
   {% endif %}
@@ -69,10 +74,9 @@
  <details class="mt-2 small"><summary>연결할 내역이 없나요?</summary><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
  <button class="btn btn-outline-primary btn-sm mt-2" name="start" value="1">{% if target == 'claim' %}미수{% else %}미지급{% endif %} 관리 시작</button></form></details>
  {% endif %}
- {% if recommended_contracts or recommended_invoices %}
- <details class="mt-2"><summary>추천 계약 및 세금계산서</summary>
+ {% if recommended_contracts %}
+ <details class="mt-2"><summary>추천 계약</summary>
  {% for c in recommended_contracts %}<form method="post" class="my-2">{% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
  {{ c.code }} · {{ c.name }} {% if can_write %}<button class="btn btn-sm btn-outline-primary" name="accept_contract" value="{{ c.id }}">귀속 확정</button>{% endif %}</form>{% endfor %}
- {% for i in recommended_invoices %}<a class="d-block my-2" href="{% url 'tenant:finance_reconcile' 'invoice' i.id %}">{{ i.written_date|date:"Y-m-d" }} · {{ i.partner|default:"—" }} · {{ i.total_amount|intcomma }}원 · {{ i.approval_no|default:"상세 확인" }}</a>{% endfor %}
  </details>{% endif %}
 </div>

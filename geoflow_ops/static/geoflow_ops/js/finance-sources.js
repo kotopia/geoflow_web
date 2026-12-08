@@ -61,7 +61,7 @@
     const search = form.querySelector('[type=search]');
     const amount = form.elements.amount;
     const unlink = form.elements.unlink;
-    const rest = BigInt(form.dataset.rest);
+
     const fmt = n => n.toLocaleString('ko-KR')+'원';
     const hint = form.querySelector('[role=status]');
     const all = find('[data-all]');
@@ -69,7 +69,11 @@
     const suggested = cards.filter(card => !card.hidden);
     function refresh(reset) {
       if (!amount) return;
-      const selected = form.querySelector(':checked');
+      const selected = form.querySelector('[name=candidate]:checked');
+      const direct = selected ? selected.value.startsWith('direct:') : !!form.querySelector('[data-version]');
+      const rest = BigInt(direct ? form.dataset.directRest : form.dataset.rest);
+      form.elements.other_version.value = selected?.dataset.version || '';
+      find('[data-balance-label]').textContent = direct ? '직접 연결 잔액' : '청구·지급 배분 잔액';
       const initial = BigInt(selected?.dataset.initial || 0);
       const limit = rest + initial;
       const available = BigInt(selected?.dataset.available || 0);
@@ -80,6 +84,10 @@
       const valid = /^\d{1,18}$/.test(amount.value);
       const value = valid ? BigInt(amount.value) : 0n;
       save.disabled = amount.disabled || !valid || value <= 0n || value > max;
+      const fill = form.elements.fill_bank;
+      fill.disabled = save.disabled || !selected?.dataset.bankTotal || value !== BigInt(selected.dataset.bankTotal);
+      fill.closest('label').hidden = fill.disabled;
+      if (reset || fill.disabled) fill.checked = false;
       find('[data-balance]').textContent = fmt(valid ? limit-value : rest);
       hint.textContent = !selected ? '연결할 후보를 선택하세요.' :
         amount.disabled ? '기존 연결만 해제할 수 있습니다.' :
@@ -89,7 +97,7 @@
         '등록 후 이 건의 연결 가능 잔액 '+fmt(available-value);
     }
     function filter() {
-      const normalize = s => s.replace(/\s/g,'').toLowerCase();
+      const normalize = s => s.replace(/[\s,]/g,'').toLowerCase();
       const q = normalize(search.value);
       for (const card of cards) {
         card.hidden = q ? !normalize(card.textContent).includes(q) : !expanded && !suggested.includes(card);
@@ -98,7 +106,7 @@
       all.hidden = !!q || suggested.length === cards.length;
       all.textContent = expanded ? '추천만 보기' : '전체 보기';
       find('[data-empty]').hidden = cards.some(card => !card.hidden);
-      if (!form.querySelector(':checked')) refresh(true);
+      if (!form.querySelector('[name=candidate]:checked')) refresh(true);
     }
     all.onclick = () => { expanded = !expanded; filter(); };
     search.oninput = filter;
@@ -113,7 +121,7 @@
     filter();
   }
 
-  async function reconcile(row, href, link = true, previous = null) {
+  async function reconcile(row, href, link = true) {
     const token = ++generation;
     const url = new URL(href);
     url.searchParams.set('popup','1');
@@ -151,8 +159,8 @@
         find('[data-link]').hidden = !linking;
         panel.scrollTop = 0;
         tools.replaceChildren();
-        back.textContent = linking ? '‹ 상세' : previous ? '‹ 입출금 연결' : '닫기';
-        back.onclick = linking ? () => show(false) : previous || (() => dialog.close());
+        back.textContent = linking ? '‹ 상세' : '닫기';
+        back.onclick = linking ? () => show(false) : () => dialog.close();
         if (linking) {
           if (save) tools.append(save);
         } else {
@@ -161,9 +169,6 @@
         }
       }
       show(link);
-      panel.querySelectorAll('[data-link] a').forEach(a => {
-        a.onclick = e => { e.preventDefault(); reconcile(null,a.href,false,() => reconcile(row,href)); };
-      });
       for (const item of panel.querySelectorAll('form')) {
         item.onsubmit = async e => {
           e.preventDefault();

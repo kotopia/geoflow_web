@@ -17,6 +17,7 @@ LEDGER = ("webgisapp", "0062_ledger_attribution")
 TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
+DIRECT = ("webgisapp", "0070_finance_direct_links")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -94,6 +95,8 @@ def verify_ledger(connection):
     alias = connection.alias
     with connection.cursor() as cur:
         cur.execute("SELECT pattern, direction FROM fin.ledger_rules LIMIT 0")
+    if DIRECT not in MigrationExecutor(connection).recorder.applied_migrations():
+        return  # The list query needs the direct-link table. Run it after activation.
     rows = _rows(alias, "ledger")[3]
     annual_ledger(rows, category_rules(alias), None, "office",
                   _semantic_code(alias, "finance.value.transaction_type.in", "in"),
@@ -126,6 +129,17 @@ def verify_categories(connection):
             raise CommandError("Unassigned finance categories")
 
 
+def verify_direct(connection):
+    from geoflow_ops.finance_pages_v2 import _rows
+
+    if DIRECT not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Direct finance links migration was not recorded")
+    with connection.cursor() as cur:
+        cur.execute("SELECT invoice_id,transaction_id,amount FROM fin.invoice_bank_links LIMIT 0")
+    _rows(connection.alias, "invoices")
+    verify_ledger(connection)
+
+
 class Command(BaseCommand):
     help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
@@ -143,6 +157,8 @@ class Command(BaseCommand):
                 self.activate(tenants, BUDGETS, verify_budgets, options)
                 if all(BUDGETS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
                     self.activate(tenants, CATEGORIES, verify_categories, options)
+                    if all(CATEGORIES in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+                        self.activate(tenants, DIRECT, verify_direct, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

@@ -122,3 +122,68 @@ class PopupTests(SimpleTestCase):
         self.assertEqual(html.count('type="radio"'), 2)
         self.assertNotIn('name="amount"', html)
         self.assertNotIn('name="unlink"', html)
+
+
+class DirectLinkTests(SimpleTestCase):
+    def setUp(self):
+        self.org = uuid4()
+        self.invoice = dict(id=uuid4(), my_org_unit_id=self.org, direction="sales", amount=100,
+                            contract_id=uuid4(), partner_id=uuid4(), status="issued", updated_at=date(2026, 9, 21))
+        self.bank = dict(id=uuid4(), my_org_unit_id=self.org, direction="in", amount=100,
+                         partner_id=None, contract_id=None, office_common=False, split=False,
+                         updated_at=date(2026, 9, 22))
+        self.cur = MagicMock()
+        self.cur.fetchone.return_value = (0, 0)
+
+    def save(self, kind="invoice", **changes):
+        source, other = (self.invoice, self.bank) if kind == "invoice" else (self.bank, self.invoice)
+        post = dict(candidate="direct:" + str(other["id"]), amount="100",
+                    version=source["updated_at"].isoformat(), other_version=other["updated_at"].isoformat())
+        post.update(changes)
+        with (patch.object(settlement, "_semantic_code", side_effect=lambda alias, key, default: default),
+              patch.object(settlement, "source_record", side_effect=[self.invoice, self.bank]) as read):
+            settlement.save_direct(self.cur, "tenant", kind, source["id"], post)
+            self.assertEqual([c.args[1:] for c in read.call_args_list], [
+                ("invoice", self.invoice["id"], True), ("transaction", self.bank["id"], True)])
+
+    def test_same_amount_nearby_with_unmatched_bank_name(self):
+        row = dict(amount_match=True, partner_match=False, contract_match=False, days=1)
+        self.assertTrue(settlement.direct_recommendation(row))
+        self.assertFalse(settlement.direct_recommendation(dict(row, days=61)))
+        self.assertFalse(settlement.direct_recommendation(dict(row, amount_match=False)))
+
+    def test_both_directions_write_same_pair_without_claim(self):
+        for kind in ("invoice", "transaction"):
+            self.cur.reset_mock()
+            self.save(kind)
+            inserts = [c.args for c in self.cur.execute.call_args_list if "INSERT INTO" in c.args[0]]
+            self.assertEqual(len(inserts), 1)
+            self.assertIn("fin.invoice_bank_links", inserts[0][0])
+            self.assertEqual(inserts[0][1], [self.invoice["id"], self.bank["id"], 100])
+
+    def test_reject_stale_cross_company_cancelled_wrong_direction_and_excess(self):
+        with self.assertRaises(ValueError):
+            self.save(other_version="stale")
+        for field, value in [("my_org_unit_id", uuid4()), ("direction", "out")]:
+            with patch.dict(self.bank, {field: value}), self.assertRaises(ValueError):
+                self.save()
+        with patch.dict(self.invoice, status="cancelled"), self.assertRaises(ValueError):
+            self.save()
+        for used in [(1, 0), (0, 1)]:
+            self.cur.fetchone.return_value = used
+            with self.assertRaises(ValueError):
+                self.save()
+        self.assertFalse(any("INSERT INTO" in c.args[0] for c in self.cur.execute.call_args_list))
+
+    def test_copy_requires_empty_unsplit_bank_and_full_amount(self):
+        with self.assertRaises(ValueError):
+            self.save(amount="50", fill_bank="1")
+        for field in ("contract_id", "partner_id", "split", "office_common"):
+            with patch.dict(self.bank, {field: True}), self.assertRaises(ValueError):
+                self.save(fill_bank="1")
+
+    def test_unlink_is_pair_scoped(self):
+        self.save("transaction", unlink="1")
+        sql, args = self.cur.execute.call_args_list[0].args
+        self.assertIn("DELETE FROM fin.invoice_bank_links", sql)
+        self.assertEqual(args, [self.invoice["id"], self.bank["id"]])
