@@ -40,7 +40,8 @@
   const tools = find('[data-tools]');
   const back = find('[data-back]');
   let generation = 0, changed = false;
-  dialog.onclose = () => { generation++; if (changed) location.reload(); };
+  let restoreEditor = () => {};
+  dialog.onclose = () => { restoreEditor(); generation++; if (changed) location.reload(); };
   find('[data-close]').onclick = () => dialog.close();
 
   function action(parent, label, callback, style = 'outline-secondary') {
@@ -84,16 +85,22 @@
       const valid = /^\d{1,18}$/.test(amount.value);
       const value = valid ? BigInt(amount.value) : 0n;
       save.disabled = amount.disabled || !valid || value <= 0n || value > max;
-      const fill = form.elements.fill_bank;
-      fill.disabled = save.disabled || !selected?.dataset.bankTotal || value !== BigInt(selected.dataset.bankTotal);
-      fill.closest('label').hidden = fill.disabled;
-      if (reset || fill.disabled) fill.checked = false;
+      const sync = form.querySelector('[data-sync]');
+      if (reset) {
+        const template = selected?.closest('.choice').querySelector('template');
+        sync.replaceChildren();
+        if (template && !amount.disabled) sync.append(template.content.cloneNode(true));
+        sync.hidden = !sync.childElementCount;
+      }
+      const unresolved = [...sync.querySelectorAll('select')].some(el => !el.value);
+      save.disabled ||= unresolved;
       find('[data-balance]').textContent = fmt(valid ? limit-value : rest);
       hint.textContent = !selected ? '연결할 후보를 선택하세요.' :
         amount.disabled ? '기존 연결만 해제할 수 있습니다.' :
         max <= 0n ? '남은 연결 가능 금액이 없습니다.' :
         !valid || !value ? '원 단위 양수를 입력하세요.' :
         value > max ? '최대 '+fmt(max)+'까지 연결할 수 있습니다.' :
+        unresolved ? '서로 다른 항목의 적용 기준을 선택하세요.' :
         '등록 후 이 건의 연결 가능 잔액 '+fmt(available-value);
     }
     function filter() {
@@ -113,7 +120,7 @@
     form.onkeydown = e => {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
     };
-    form.onchange = e => { if (e.target.type === 'radio') refresh(true); };
+    form.onchange = e => { refresh(e.target.type === 'radio'); };
     if (amount) {
       amount.oninput = () => refresh(false);
       unlink.onclick = () => confirm('선택한 한 건의 연결을 해제할까요?');
@@ -121,7 +128,8 @@
     filter();
   }
 
-  async function reconcile(row, href, link = true) {
+  async function reconcile(row, href, link = true, focusField = null) {
+    restoreEditor();
     const token = ++generation;
     const url = new URL(href);
     url.searchParams.set('popup','1');
@@ -164,8 +172,124 @@
         if (linking) {
           if (save) tools.append(save);
         } else {
-          if (edit) action(tools,'수정',() => { dialog.close(); edit.click(); });
+          if (edit) action(tools,'수정',() => startEdit());
           action(tools,'추천/연결',() => show(true),'primary');
+        }
+      }
+      function startEdit(focus) {
+        const editor = find('[data-editor]');
+        const locked = editor.hasAttribute('data-locked');
+        const invoice = form.dataset.kind === 'invoice';
+        const values = JSON.parse(find('#source-editor-data').textContent);
+        const fields = document.querySelector(edit.dataset.target).querySelector('form');
+        const parent = fields.parentElement;
+        const grid = fields.querySelector('.modal-body > .row');
+        const original = [...grid.children];
+        const {hydrate, initChoice, destroyChoice} = window.financeSourceEditor;
+        hydrate(fields, form.dataset.kind, values);
+        const control = name => fields.elements.namedItem(name);
+        const group = name => original.find(el => el.contains(control(name)));
+        const heading = find('[data-heading]'), flow = find('[data-flow]');
+        const oldHeading = heading.cloneNode(true), oldFlow = flow.cloneNode(true);
+        function preview() {
+          const type = control(direction);
+          const originalIncoming = heading.dataset.targetKind === 'claim';
+          const incoming = type.value === values.type ? originalIncoming : !originalIncoming;
+          const red = invoice ? !incoming : incoming;
+          const badge = heading.querySelector('.badge');
+          badge.textContent = type.selectedOptions[0]?.textContent || '구분 선택';
+          badge.className = 'badge bg-opacity-10 ' + (red ? 'bg-danger text-danger' : 'bg-primary text-primary');
+          const date = control(invoice ? 'written_date' : 'transaction_date').value;
+          const company = control('my_org_unit_id').selectedOptions[0]?.textContent;
+          heading.querySelector('small').textContent = (date || '날짜 미지정') + '　·　' + (company || '회사 미지정');
+          const partner = control('partner_id');
+          heading.querySelector('.text-break strong').textContent = partner.value ?
+            partner.selectedOptions[0].textContent : '거래처 미지정';
+          const total = heading.querySelector('[data-hero]');
+          total.className = 'ms-auto ' + (!invoice && incoming ? 'text-danger' : 'text-primary');
+          total.textContent = (control(invoice ? 'total_amount' : 'amount').value || '0') + '원';
+          const stages = flow.querySelectorAll('b');
+          stages[0].firstChild.textContent = incoming ? '청구' : '지급';
+          stages[2].firstChild.textContent = incoming ? '입금' : '출금';
+          stages[invoice ? 1 : 2].querySelector('small').textContent = total.textContent;
+        }
+        const pairs = [];
+        const disabled = [];
+        const note = find('[data-edit-note]');
+        restoreEditor = () => {
+          fields.querySelectorAll('.js-fin-contract,.js-fin-partner').forEach(destroyChoice);
+          fields.removeEventListener('input', preview);
+          fields.removeEventListener('change', preview);
+          heading.replaceWith(oldHeading);
+          flow.replaceWith(oldFlow);
+          for (const el of disabled) el.disabled = false;
+          for (const undo of pairs) undo();
+          grid.replaceChildren(...original);
+          parent.append(fields);
+          fields.afterSave = null;
+          editor.hidden = note.hidden = true;
+          restoreEditor = () => {};
+        };
+        function pair(first, second, label) {
+          const box = group(first), other = group(second), el = control(second);
+          const caption = box.querySelector('label'), old = caption.textContent;
+          control(first).setAttribute('aria-label', old);
+          el.setAttribute('aria-label', other.querySelector('label').textContent);
+          box.classList.add('edit-pair');
+          caption.textContent = label;
+          box.append(el);
+          pairs.push(() => {
+            other.append(el);
+            caption.textContent = old;
+            box.classList.remove('edit-pair');
+          });
+        }
+        const direction = invoice ? 'invoice_type' : 'transaction_type';
+        const main = [direction, invoice ? 'contract_id' : 'attribution', 'partner_id',
+          ...(invoice ? ['supply_amount','total_amount'] : ['category_code','description','account_id','amount']),
+          'memo'].map(group);
+        const secondary = original.filter(el => !main.includes(el) && el !== group('my_org_unit_id') &&
+          (!invoice || el !== group('vat_amount')));
+        pair(direction, 'my_org_unit_id', '구분 / 귀속회사');
+        if (invoice) pair('supply_amount','vat_amount','공급가액 / 세액');
+        const more = document.createElement('details');
+        more.innerHTML = '<summary>추가 정보 및 증빙</summary><div class="row"></div>';
+        more.lastChild.append(...secondary);
+        grid.replaceChildren(...main,more);
+        editor.append(fields);
+        panel.querySelectorAll('[data-detail]').forEach(el => el.hidden = true);
+        editor.hidden = false;
+        note.hidden = !locked;
+        if (locked) {
+          for (const name of [direction,'my_org_unit_id','account_id','contract_id','attribution',
+                             'supply_amount','vat_amount','total_amount','amount']) {
+            const el = control(name);
+            if (el && !el.disabled) { el.disabled = true; disabled.push(el); }
+          }
+        }
+        for (const el of fields.querySelectorAll('.js-fin-contract,.js-fin-partner')) {
+          if (!el.disabled) initChoice(el, el.name === 'partner_id' ? 'partner' : 'contract');
+        }
+        fields.addEventListener('input', preview);
+        fields.addEventListener('change', preview);
+        fields.afterSave = {
+          version: form.elements.version.value, disabled,
+          done: () => {
+            if (generation !== token || !fields.closest('[data-editor]')) return location.reload();
+            changed = true;
+            reconcile(row,href,false);
+          }
+        };
+        title.textContent = invoice ? '세금계산서 수정' : '입출금 수정';
+        back.textContent = '취소';
+        back.onclick = () => { restoreEditor(); show(false); };
+        tools.replaceChildren();
+        action(tools,'변경사항 저장',() => fields.requestSubmit(),'primary');
+        panel.scrollTop = 0;
+        if (focus) {
+          const field = control(focus);
+          if (field?._finChoice) field._finChoice.showDropdown();
+          else field?.focus();
         }
       }
       show(link);
@@ -189,7 +313,8 @@
           finally { delete panel.dataset.busy; }
         };
       }
-    } catch { if (token === generation) panel.textContent = '연결 내역을 불러오지 못했습니다. 다시 시도하세요.'; }
+      if (focusField && edit) startEdit(focusField);
+    } catch { if (token === generation) { restoreEditor(); panel.textContent = '연결 내역을 불러오지 못했습니다. 다시 시도하세요.'; } }
   }
 
   for (const form of document.querySelectorAll('#invoiceModal form,#transactionModal form')) {
@@ -198,6 +323,11 @@
       if (form.dataset.saving) return;
       form.dataset.saving = '1';
       const data = new FormData(form,event.submitter);
+      const inline = form.afterSave;
+      if (inline) {
+        data.set('edit_version', inline.version);
+        for (const field of inline.disabled) data.set(field.name,field.value);
+      }
       try {
         const response = await fetch(form.action, {
           method:'POST', body:data, headers:{Accept:'application/json'}
@@ -207,6 +337,7 @@
           return;
         }
         const saved = await response.json();
+        if (inline) return inline.done();
         if (!data.has('connect')) { location.reload(); return; }
         changed = true;
         const modal = form.closest('.modal');
@@ -222,14 +353,7 @@
     row.onclick = event => {
       const select = event.target.closest('[data-field]');
       if (select) {
-        const edit = row.querySelector('[data-fin-edit]');
-        const modal = document.querySelector(edit.dataset.target);
-        modal.addEventListener('shown.bs.modal', () => {
-          const field = modal.querySelector('[name="'+select.dataset.field+'"]');
-          if (field?._finChoice) field._finChoice.showDropdown();
-          else field?.focus();
-        }, {once:true});
-        edit.click();
+        reconcile(row, row.querySelector('[data-source-actions] a').href, false, select.dataset.field);
       } else if (event.target.closest('[data-detail-open]') ||
                  (!event.target.closest('a,button,form,input,select,textarea,label') && !getSelection().toString())) {
         detail(row);

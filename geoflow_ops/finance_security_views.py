@@ -76,7 +76,7 @@ def _linked_org_id(alias, table, record_id, org_column):
 
 def _apply_contract_defaults(alias, request, *, suggest_partner=True):
     contract_id = str(request.POST.get("contract_id") or "").strip()
-    if not contract_id:
+    if not finance_pages_v2._uuid(contract_id):
         return
     with connections[alias].cursor() as cur:
         cur.execute(f"SELECT ({BILLING_PARTNER_SQL})::text,org_unit_id::text FROM ctr.contracts c WHERE id=%s LIMIT 1", [contract_id])
@@ -94,10 +94,15 @@ def _apply_contract_defaults(alias, request, *, suggest_partner=True):
 def _validate_contract_account_org(alias, request):
     contract_id = str(request.POST.get("contract_id") or "").strip()
     account_id = str(request.POST.get("account_id") or "").strip()
-    if not contract_id or not account_id:
-        return None
+    org = str(request.POST.get("my_org_unit_id") or "").strip()
+    if any(value and not finance_pages_v2._uuid(value) for value in (contract_id, account_id, org)):
+        return HttpResponseBadRequest("계약, 계좌, 귀속회사를 확인하세요.")
     contract_org = _linked_org_id(alias, "ctr.contracts", contract_id, "org_unit_id")
     account_org = _linked_org_id(alias, "fin.accounts", account_id, "my_org_unit_id")
+    if (contract_id and not contract_org) or (account_id and not account_org):
+        return HttpResponseBadRequest("계약 또는 계좌의 귀속회사를 확인하세요.")
+    if org and any(value and value != org for value in (contract_org, account_org)):
+        return HttpResponseBadRequest("귀속회사와 일치하는 계약·계좌를 선택하거나 기존 선택을 해제하세요.")
     if contract_org and account_org and contract_org != account_org:
         return HttpResponseBadRequest("선택한 계약의 귀속회사와 계좌의 귀속회사가 다릅니다.")
     return None
@@ -202,7 +207,12 @@ def invoice_save(request):
         error = _validate_reference(alias, request, field_ref, post_name)
         if error:
             return error
+    org_error = _validate_contract_account_org(alias, request)
+    if org_error:
+        return org_error
     invoice_type = str(request.POST.get("invoice_type") or "").strip()
+    if not invoice_type:
+        return HttpResponseBadRequest("매입·매출 구분을 선택하세요.")
     claim_id = str(request.POST.get("claim_id") or "").strip()
     payment_id = str(request.POST.get("payment_request_id") or "").strip()
     sales_code = _code_for_system_key(alias, "finance.value.invoice_type.sales")
@@ -251,6 +261,8 @@ def transaction_save(request):
     if org_error:
         return org_error
     transaction_type = str(request.POST.get("transaction_type") or "").strip()
+    if not transaction_type:
+        return HttpResponseBadRequest("입금·출금 구분을 선택하세요.")
     claim_id = str(request.POST.get("claim_id") or "").strip()
     payment_id = str(request.POST.get("payment_request_id") or "").strip()
     incoming_code = _code_for_system_key(alias, "finance.value.transaction_type.in")

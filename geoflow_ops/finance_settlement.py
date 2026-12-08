@@ -38,7 +38,11 @@ def source_record(cur, kind, pk, lock):
     invoice_fields = (
         ",s.status,s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id"
         if kind == "invoice"
-        else ",s.description,s.office_common,EXISTS(SELECT 1 FROM fin.transaction_parts part WHERE part.transaction_id=s.id) AS split"
+        else """,s.description,s.office_common,s.account_id,s.category_code,s.evidence_type,
+             s.evidence_attachment_id AS attachment_id,
+             (SELECT v.name FROM ops.settings_nodes v JOIN ops.settings_nodes parent ON parent.id=v.parent_id
+              WHERE parent.field_ref='finance.transaction_category' AND v.code=s.category_code LIMIT 1) AS category_name,
+             EXISTS(SELECT 1 FROM fin.transaction_parts part WHERE part.transaction_id=s.id) AS split"""
     )
     cur.execute(
         f"""SELECT s.id,s.{amount} AS amount,s.{direction} AS direction,s.{date} AS date,
@@ -147,7 +151,7 @@ def direct_candidates(cur, alias, kind, source, target):
         if not row["eligible"] and not row["assigned"]:
             continue
         invoice, bank = (source, row) if kind == "invoice" else (row, source)
-        row["can_fill"] = can_fill_bank(invoice, bank)
+        row["sync"] = sync_fields(invoice, bank)
         row["direct"] = True
         row["version"] = row["updated_at"].isoformat()
         row["amount_match"] = row["total"] == source["amount"]
@@ -162,10 +166,56 @@ def direct_candidates(cur, alias, kind, source, target):
     return result
 
 
-def can_fill_bank(invoice, bank):
-    return (not bank["office_common"] and not bank["split"]
-            and not bank["contract_id"] and not bank["partner_id"]
-            and bool(invoice["contract_id"] or invoice["partner_id"]))
+def sync_fields(invoice, bank):
+    """Only registered IDs can propagate. Never infer a partner from bank text."""
+    if bank["split"]:
+        return []
+    fields = []
+    for field, label in (("contract", "사업명"), ("partner", "거래처")):
+        if field == "contract" and bank["office_common"]:
+            continue
+        key = field + "_id"
+        left, right = invoice[key], bank[key]
+        if left == right:
+            continue
+        fields.append(dict(field=field, label=label, conflict=bool(left and right),
+                           invoice=invoice.get(field) if left else None,
+                           bank=bank.get(field) if right else None,
+                           origin="invoice" if left else "bank"))
+    return fields
+
+
+def sync_direct(cur, alias, invoice, bank, post):
+    from .views_finance import _default_project_id
+
+    for item in sync_fields(invoice, bank):
+        field = item["field"]
+        origin = item["origin"]
+        if item["conflict"]:
+            origin = post.get("resolve_" + field)
+            if origin == "keep":
+                continue
+            if origin not in ("invoice", "bank"):
+                raise ValueError(item["label"] + "이 다릅니다. 적용할 값을 선택하세요.")
+        src, dst, kind = (invoice, bank, "transaction") if origin == "invoice" else (bank, invoice, "invoice")
+        table = SOURCES[kind][0]
+        if field == "contract":
+            contract = src["contract_id"]
+            cur.execute("SELECT 1 FROM ctr.contracts WHERE id=%s AND org_unit_id=%s",
+                        [contract, dst["my_org_unit_id"]])
+            if not cur.fetchone():
+                raise ValueError("계약의 귀속회사를 확인하세요.")
+            if dst["contract_id"]:
+                cur.execute(f"""SELECT 1 FROM fin.confirmed_links WHERE {kind}_id=%s
+                                UNION ALL SELECT 1 FROM fin.invoice_bank_links
+                                WHERE {kind}_id=%s AND (invoice_id,transaction_id)<>(%s,%s) LIMIT 1""",
+                            [dst["id"], dst["id"], invoice["id"], bank["id"]])
+                if cur.fetchone():
+                    raise ValueError("다른 연결이 있는 사업명입니다. 각 내역 유지 또는 연결 해제를 선택하세요.")
+            cur.execute(f"UPDATE {table} SET contract_id=%s,project_id=%s WHERE id=%s",
+                        [contract, _default_project_id(alias, contract), dst["id"]])
+        else:
+            cur.execute(f"UPDATE {table} SET partner_id=%s WHERE id=%s", [src["partner_id"], dst["id"]])
 
 
 def direct_recommendation(row):
@@ -205,20 +255,7 @@ def save_direct(cur, alias, kind, pk, post):
         billed, paid = cur.fetchone()
         if value > min(invoice["amount"] - billed, bank["amount"] - paid):
             raise ValueError("계산서 또는 입출금의 직접 연결 가능 금액을 초과했습니다.")
-        if post.get("fill_bank"):
-            from .views_finance import _default_project_id
-
-            if not can_fill_bank(invoice, bank) or value != bank["amount"]:
-                raise ValueError("귀속과 거래처가 비어 있는 통장 거래 전액에만 적용할 수 있습니다.")
-            contract = invoice["contract_id"]
-            if contract:
-                cur.execute("SELECT 1 FROM ctr.contracts WHERE id=%s AND org_unit_id=%s",
-                            [contract, bank["my_org_unit_id"]])
-                if not cur.fetchone():
-                    raise ValueError("계약의 귀속회사를 확인하세요.")
-            cur.execute("""UPDATE fin.transactions SET contract_id=%s,project_id=%s,partner_id=%s
-                           WHERE id=%s""", [contract, _default_project_id(alias, contract),
-                                             invoice["partner_id"], bank_id])
+        sync_direct(cur, alias, invoice, bank, post)
         cur.execute("""INSERT INTO fin.invoice_bank_links(invoice_id,transaction_id,amount)
                        VALUES(%s,%s,%s) ON CONFLICT(invoice_id,transaction_id)
                        DO UPDATE SET amount=EXCLUDED.amount""", [invoice_id, bank_id, value])
@@ -293,6 +330,22 @@ def popup_summary(source, options):
         "remaining": source["amount"] - assigned,
         "candidate_count": sum(1 for row in options if row["recommended"] and not row["assigned"]),
     }
+
+
+def editor_values(kind, source):
+    values = dict(id=source["id"], type=source["direction"], contractId=source["contract_id"],
+                  partnerId=source["partner_id"], orgUnitId=source["my_org_unit_id"],
+                  memo=source["memo"], attachmentId=source["attachment_id"])
+    if kind == "invoice":
+        values.update(writtenDate=source["date"], issuedDate=source["issued_date"],
+                      approvalNo=source["approval_no"], supply=source["supply_amount"],
+                      vat=source["vat_amount"], total=source["amount"], status=source["status"])
+    else:
+        values.update(date=source["date"], amount=source["amount"], category=source["category_code"],
+                      accountId=source["account_id"], description=source["description"],
+                      evidence=source["evidence_type"],
+                      attribution="office" if source["office_common"] else source["contract_id"])
+    return values
 
 
 @login_required
@@ -407,6 +460,7 @@ def reconcile(request, kind, record_id):
         "geoflow_ops/finance/_source_popup.html" if popup else "geoflow_ops/finance/reconcile.html",
         {
             "source": source,
+            "editor": editor_values(kind, source) if popup and can_edit_finance(request) else None,
             "kind": kind,
             "target": target,
             "options": direct + options,
@@ -516,6 +570,8 @@ def save_record(request, alias, kind, save):
         if not records:
             raise Http404
         record = records[0]
+        if is_source and "edit_version" in request.POST and request.POST["edit_version"] != record["updated_at"].isoformat():
+            return HttpResponseBadRequest("내역이 변경됐습니다. 상세를 다시 열어 확인하세요.")
         if kind == "transaction":
             cur.execute("SELECT 1 FROM fin.transaction_parts WHERE transaction_id=%s LIMIT 1", [pk])
             if cur.fetchone():
@@ -542,6 +598,9 @@ def save_record(request, alias, kind, save):
                 if amount == "total_amount"
                 else _money(request.POST.get("amount"))
             )
+            if kind == "transaction" and "office_common" in request.POST and (
+                    (request.POST["office_common"] == "1") != bool(record["office_common"])):
+                return HttpResponseBadRequest("귀속을 바꾸려면 먼저 연결을 해제하세요.")
             fields = ["my_org_unit_id", "contract_id"]
             if is_source:
                 fields.append(SOURCES[kind][2])

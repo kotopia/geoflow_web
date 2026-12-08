@@ -109,4 +109,4 @@
 <script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=source-list"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}?v=direct-links"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=source-editor"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}?v=inline-sync"></script>{% endif %}{% endblock %}

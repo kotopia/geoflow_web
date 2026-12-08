@@ -34,16 +34,17 @@
     var o=selectedOption(c);
     var fallback={client_id:o?o.dataset.clientId||"":"",org_unit_id:o?o.dataset.orgUnitId||"":"",client_name:""};
     applyContractMeta(form,fallback);
+    const initialOrg=form.querySelector(".js-fin-org")?.value;
     const initialPartner=form.querySelector(".js-fin-partner")?.value;
     try{
       var r=await fetch("/finance/contracts/"+encodeURIComponent(c.value)+"/defaults/",{credentials:"same-origin",headers:{"X-Requested-With":"XMLHttpRequest"}});
       if(!r.ok)return;
       var data=await r.json();
-      if(String(c.value)!==String(data.contract_id||""))return;
+      if(String(c.value)!==String(data.contract_id||"") || form.querySelector(".js-fin-org")?.value!==initialOrg)return;
       if(form.querySelector(".js-fin-partner")?.value===initialPartner)applyContractMeta(form,data);
     }catch(e){}
   }
-  function applyAccount(form){var a=form.querySelector(".js-fin-account"),org=form.querySelector(".js-fin-org");if(!a||!a.value)return;var o=selectedOption(a),orgId=o?o.dataset.orgUnitId||"":"";if(orgId)setSelect(org,orgId);}
+  function applyAccount(form){if(form.dataset.finHydrating==="1")return;var a=form.querySelector(".js-fin-account"),org=form.querySelector(".js-fin-org");if(!a||!a.value)return;var o=selectedOption(a),orgId=o?o.dataset.orgUnitId||"":"";if(orgId)setSelect(org,orgId);}
 
   var maps={
     invoice:{record_id:"id",written_date:"writtenDate",issued_date:"issuedDate",invoice_type:"type",contract_id:"contractId",partner_id:"partnerId",my_org_unit_id:"orgUnitId",claim_id:"claimId",payment_request_id:"paymentId",approval_no:"approvalNo",supply_amount:"supply",vat_amount:"vat",total_amount:"total",status:"status",memo:"memo"},
@@ -52,7 +53,26 @@
   };
   function setField(form,name,val){var el=form.elements[name];if(!el)return;if(el.tagName==="SELECT")setSelect(el,val);else if(moneyInput(el))el.value=fmt(val||0);else el.value=val==null?"":val;}
   function resetForm(form){form.querySelectorAll(".js-fin-contract,.js-fin-partner").forEach(destroyChoice);form.reset();if(form.elements.record_id)form.elements.record_id.value="";form.querySelectorAll("input").forEach(function(el){if(moneyInput(el))el.value=fmt(0);});form.querySelectorAll("[data-fin-attachment-panel]").forEach(function(panel){panel.classList.add("d-none");panel.dataset.recordId="";});}
-  function prepareModal(modal,button,edit){var form=modal.querySelector("form");resetForm(form);if(edit){form.dataset.finHydrating="1";var kind=button.dataset.kind,map=maps[kind]||{};Object.keys(map).forEach(function(name){setField(form,name,button.dataset[map[name]]||"");});delete form.dataset.finHydrating;var panel=form.querySelector("[data-fin-attachment-panel]");if(panel&&button.dataset.id){panel.classList.remove("d-none");panel.dataset.recordId=button.dataset.id;panel.dataset.hasAttachment=button.dataset.attachmentId?"1":"0";var st=panel.querySelector("[data-fin-attachment-status]");if(st)st.textContent=button.dataset.attachmentId?"증빙이 첨부되어 있습니다.":"첨부된 증빙이 없습니다.";}}modal.addEventListener("shown.bs.modal",function once(){modal.querySelectorAll(".js-fin-contract").forEach(function(s){initChoice(s,"contract");});modal.querySelectorAll(".js-fin-partner").forEach(function(s){initChoice(s,"partner");});},{once:true});bootstrap.Modal.getOrCreateInstance(modal).show();}
+  function hydrate(form,kind,values){
+    resetForm(form);
+    if(!values)return;
+    form.dataset.finHydrating="1";
+    Object.keys(maps[kind]||{}).forEach(function(name){
+      setField(form,name,values[maps[kind][name]]??"");
+    });
+    delete form.dataset.finHydrating;
+    const panel=form.querySelector("[data-fin-attachment-panel]");
+    if(panel&&values.id){
+      panel.classList.remove("d-none");
+      panel.dataset.recordId=values.id;
+      panel.dataset.hasAttachment=values.attachmentId?"1":"0";
+      panel.querySelector("[data-fin-attachment-status]").textContent=values.attachmentId?"증빙이 첨부되어 있습니다.":"첨부된 증빙이 없습니다.";
+    }
+  }
+  window.financeSourceEditor={hydrate,initChoice,destroyChoice};
+  function prepareModal(modal,button,edit){
+    hydrate(modal.querySelector("form"),button.dataset.kind,edit?button.dataset:null);
+    modal.addEventListener("shown.bs.modal",function once(){modal.querySelectorAll(".js-fin-contract").forEach(function(s){initChoice(s,"contract");});modal.querySelectorAll(".js-fin-partner").forEach(function(s){initChoice(s,"partner");});},{once:true});bootstrap.Modal.getOrCreateInstance(modal).show();}
 
   function csrf(form){var el=form&&form.querySelector("input[name='csrfmiddlewaretoken']");return el?el.value:"";}
   async function uploadAttachment(panel){
