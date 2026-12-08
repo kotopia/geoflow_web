@@ -36,14 +36,15 @@ def rows(cursor):
 def source_record(cur, kind, pk, lock):
     table, amount, direction, date = SOURCES[kind]
     invoice_fields = (
-        ",s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id, "
-        "COALESCE(p.name,s.source_partner_name) AS partner,o.name AS org"
+        ",s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id"
         if kind == "invoice"
         else ",s.description,s.office_common"
     )
     cur.execute(
         f"""SELECT s.id,s.{amount} AS amount,s.{direction} AS direction,s.{date} AS date,
-        s.partner_id,s.my_org_unit_id,s.contract_id,c.name AS contract,s.updated_at {invoice_fields}
+        s.partner_id,s.my_org_unit_id,s.contract_id,c.name AS contract,s.updated_at,
+        s.memo,s.source_partner_name,COALESCE(p.name,s.source_partner_name) AS partner,
+        COALESCE(NULLIF(trim(o.label),''),o.name,'') AS org {invoice_fields}
         FROM {table} s LEFT JOIN ctr.contracts c ON c.id=s.contract_id
         LEFT JOIN ctr.partners p ON p.id=s.partner_id LEFT JOIN ops.my_org_units o ON o.id=s.my_org_unit_id
         WHERE s.id=%s AND NOT s.is_deleted {"FOR UPDATE OF s" if lock else ""}""",
@@ -69,8 +70,11 @@ def target_kind(alias, source_kind, direction):
 
 def candidates(cur, kind, source_kind, source):
     table, amount, date, key = TARGETS[kind]
+    opposite = "transaction" if source_kind == "invoice" else "invoice"
+    links = "fin.confirmed_links" if opposite == "transaction" else "fin.issued_invoice_links"
     cur.execute(
         f"""SELECT t.id,t.title,t.contract_id,t.status,t.{date} AS date,c.name AS contract,p.name AS partner,
+          COALESCE(related.amount,0) AS related_amount,
           t.is_deleted,t.{amount} AS total, COALESCE(a.amount,0) AS assigned,
           t.{amount}-COALESCE((SELECT SUM(other.amount) FROM fin.confirmed_links other
             WHERE other.{key}=t.id AND other.{source_kind}_id IS NOT NULL
@@ -80,6 +84,11 @@ def candidates(cur, kind, source_kind, source):
         FROM {table} t LEFT JOIN ctr.contracts c ON c.id=t.contract_id
         LEFT JOIN ctr.partners p ON p.id=t.partner_id
         LEFT JOIN fin.confirmed_links a ON a.{key}=t.id AND a.{source_kind}_id=%s
+        LEFT JOIN (
+            SELECT l.{key},r.my_org_unit_id,SUM(l.amount) AS amount
+            FROM {links} l JOIN {SOURCES[opposite][0]} r ON r.id=l.{opposite}_id
+            GROUP BY l.{key},r.my_org_unit_id
+        ) related ON related.{key}=t.id AND related.my_org_unit_id=t.my_org_unit_id
         WHERE (NOT t.is_deleted OR a.amount IS NOT NULL) AND t.my_org_unit_id=%s
         ORDER BY (a.amount IS NOT NULL) DESC,contract_match DESC NULLS LAST,
           partner_match DESC NULLS LAST,amount_match DESC,date_match DESC NULLS LAST,t.title,t.id""",
@@ -99,7 +108,8 @@ def candidates(cur, kind, source_kind, source):
 def rank_targets(alias, target, options):
     status = _semantic_code(alias, f"finance.value.{target}_status.cancelled", "cancelled")
     for item in options:
-        item["recommended"] = (not item["is_deleted"] and item["status"] != status and item["available"] > 0
+        item["eligible"] = not item["is_deleted"] and item["status"] != status and item["available"] > 0
+        item["recommended"] = (item["eligible"]
                                and sum(bool(item[key]) for key in ("amount_match", "contract_match",
                                                                     "partner_match", "date_match")) >= 2)
     options.sort(key=lambda item: (not item["assigned"], not item["recommended"]))
@@ -156,6 +166,33 @@ def parse_allocations(post):
     return result
 
 
+def popup_allocations(post, options):
+    """Edit one target without replacing allocations hidden by the search."""
+    selected = UUID(post.get("candidate", ""))
+    current = {row["id"]: row["assigned"] for row in options if row["assigned"]}
+    if post.get("unlink") and selected in current:
+        del current[selected]
+    else:
+        if not any(row["id"] == selected and row["eligible"] for row in options):
+            raise ValueError
+        amount = post.get("amount", "")
+        if not amount.isascii() or not amount.isdigit() or len(amount) > 18 or not int(amount):
+            raise ValueError
+        current[selected] = int(amount)
+    return current
+
+
+def popup_summary(source, options):
+    linked = [row for row in options if row["assigned"]]
+    assigned = sum(row["assigned"] for row in linked)
+    return {
+        "target_total": sum(row["total"] for row in linked),
+        "related_total": sum(row["related_amount"] for row in linked),
+        "remaining": source["amount"] - assigned,
+        "candidate_count": sum(1 for row in options if row["recommended"] and not row["assigned"]),
+    }
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def reconcile(request, kind, record_id):
@@ -190,7 +227,10 @@ def reconcile(request, kind, record_id):
                                FROM ctr.contracts c WHERE t.id=%s AND c.id=%s""", [choice, _default_project_id(alias, choice), record_id, choice])
                 return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
             try:
-                amounts = parse_allocations(request.POST)
+                if request.GET.get("popup") == "1" and not request.POST.get("start"):
+                    amounts = popup_allocations(request.POST, options)
+                else:
+                    amounts = parse_allocations(request.POST)
             except ValueError:
                 return HttpResponseBadRequest("연결 대상과 배분액을 확인하세요.")
             table, total, date, key = TARGETS[target]
@@ -248,12 +288,13 @@ def reconcile(request, kind, record_id):
             return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
     return render(
         request,
-        "geoflow_ops/finance/_allocation.html" if request.GET.get("popup") == "1" else "geoflow_ops/finance/reconcile.html",
+        "geoflow_ops/finance/_source_popup.html" if request.GET.get("popup") == "1" else "geoflow_ops/finance/reconcile.html",
         {
             "source": source,
             "kind": kind,
             "target": target,
             "options": options,
+            "summary": popup_summary(source, options),
             "recommended_contracts": contracts,
             "recommended_invoices": invoices,
             "version": version,

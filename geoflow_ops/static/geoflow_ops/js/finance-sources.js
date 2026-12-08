@@ -38,75 +38,92 @@
   const find = selector => dialog.querySelector(selector);
   const panel = find('[data-reconcile]');
   const tools = find('[data-tools]');
-  const list = find('dl');
+  const back = find('[data-back]');
   let generation = 0, changed = false;
   dialog.onclose = () => { generation++; if (changed) location.reload(); };
-  dialog.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dialog.close());
-  function action(label, callback, style = 'outline-secondary') {
+  find('[data-close]').onclick = () => dialog.close();
+
+  function action(parent, label, callback, style = 'outline-secondary') {
     const button = document.createElement('button');
     button.className = 'btn btn-sm btn-'+style;
     button.textContent = label;
     button.onclick = callback;
-    tools.append(button);
-  }
-  function pair(key, value) {
-    const dt = document.createElement('dt'), dd = document.createElement('dd');
-    dt.className = 'col-3 text-muted'; dd.className = 'col-9 text-break';
-    dt.textContent = key; dd.textContent = value || '—';
-    list.append(dt, dd);
-  }
-  function showFlow(incoming, invoice) {
-    const flow = find('[data-flow]');
-    flow.replaceChildren();
-    [incoming?'청구':'지급','세금계산서',incoming?'입금':'출금'].forEach((label,i) => {
-      if (i) flow.append('→');
-      const step = document.createElement('b');
-      step.textContent = label;
-      if (i === (invoice ? 1 : 2)) step.className = 'current';
-      flow.append(step);
-    });
-  }
-  function detail(row) {
-    generation++;
-    const d = row.dataset, invoice = d.sourceRow === 'invoice', incoming = d.in === '1';
-    const source = row.querySelector('[data-source-actions]');
-    dialog.classList.remove('linking');
-    find('#source-title').textContent = invoice ? '세금계산서 상세' : '입출금 상세';
-    find('[data-name]').hidden = find('[data-amount]').hidden = false;
-    find('[data-name]').textContent = d.name;
-    const amount = find('[data-amount]');
-    amount.textContent = d.amount+'원';
-    amount.className = 'ms-auto h3 mb-0 '+(incoming ? 'text-primary' : 'text-danger');
-    showFlow(incoming, invoice);
-    panel.hidden = true; list.hidden = false;
-    list.replaceChildren(); tools.replaceChildren();
-    const heads = row.closest('table').tHead.rows[0].cells;
-    for (const cell of row.cells) {
-      if (cell.querySelector('[type=checkbox]')) continue;
-      pair(heads[cell.cellIndex].textContent, cell.querySelector('textarea')?.value ?? cell.innerText.trim());
-    }
-    if (invoice) pair('메모', d.note);
-    if (d.raw) pair('발급 원문', d.raw);
-    for (const el of source.querySelectorAll('button,a')) {
-      if (el === source.querySelector('a')) continue;
-      action(el.textContent.trim(), () => {
-        if (el.hasAttribute('data-fin-edit')) dialog.close();
-        el.click();
-      }, el.classList.contains('btn-outline-danger')?'outline-danger':'outline-secondary');
-    }
-    action('추천/연결', () => reconcile(row, source.querySelector('a').href), 'primary');
-    if (!dialog.open) dialog.showModal();
+    parent.append(button);
+    return button;
   }
 
-  async function reconcile(row, href) {
+  function detail(row) {
+    reconcile(row, row.querySelector('[data-source-actions] a').href, false);
+  }
+
+  function setupCards(form, save) {
+    const cards = [...form.querySelectorAll('.choice')];
+    const search = form.querySelector('[type=search]');
+    const amount = form.elements.amount;
+    const unlink = form.elements.unlink;
+    const rest = BigInt(form.dataset.rest);
+    const fmt = n => n.toLocaleString('ko-KR')+'원';
+    const hint = form.querySelector('[role=status]');
+    const all = find('[data-all]');
+    let expanded = false;
+    const suggested = cards.filter(card => !card.hidden);
+    function refresh(reset) {
+      if (!amount) return;
+      const selected = form.querySelector(':checked');
+      const initial = BigInt(selected?.dataset.initial || 0);
+      const limit = rest + initial;
+      const available = BigInt(selected?.dataset.available || 0);
+      const max = available < limit ? available : limit;
+      unlink.hidden = !initial;
+      amount.disabled = !selected || selected.hasAttribute('data-inactive');
+      if (reset) amount.value = selected ? String(initial || (max > 0n ? max : '')) : '';
+      const valid = /^\d{1,18}$/.test(amount.value);
+      const value = valid ? BigInt(amount.value) : 0n;
+      save.disabled = amount.disabled || !valid || value <= 0n || value > max;
+      find('[data-balance]').textContent = fmt(valid ? limit-value : rest);
+      hint.textContent = !selected ? '연결할 후보를 선택하세요.' :
+        amount.disabled ? '기존 연결만 해제할 수 있습니다.' :
+        max <= 0n ? '남은 연결 가능 금액이 없습니다.' :
+        !valid || !value ? '원 단위 양수를 입력하세요.' :
+        value > max ? '최대 '+fmt(max)+'까지 연결할 수 있습니다.' :
+        '등록 후 이 건의 연결 가능 잔액 '+fmt(available-value);
+    }
+    function filter() {
+      const normalize = s => s.replace(/\s/g,'').toLowerCase();
+      const q = normalize(search.value);
+      for (const card of cards) {
+        card.hidden = q ? !normalize(card.textContent).includes(q) : !expanded && !suggested.includes(card);
+        if (card.hidden) card.querySelector('input').checked = false;
+      }
+      all.hidden = !!q || suggested.length === cards.length;
+      all.textContent = expanded ? '추천만 보기' : '전체 보기';
+      find('[data-empty]').hidden = cards.some(card => !card.hidden);
+      if (!form.querySelector(':checked')) refresh(true);
+    }
+    all.onclick = () => { expanded = !expanded; filter(); };
+    search.oninput = filter;
+    form.onkeydown = e => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
+    };
+    form.onchange = e => { if (e.target.type === 'radio') refresh(true); };
+    if (amount) {
+      amount.oninput = () => refresh(false);
+      unlink.onclick = () => confirm('선택한 한 건의 연결을 해제할까요?');
+    }
+    filter();
+  }
+
+  async function reconcile(row, href, link = true, previous = null) {
     const token = ++generation;
     const url = new URL(href);
     url.searchParams.set('popup','1');
-    dialog.classList.add('linking');
-    find('#source-title').textContent = '추천/연결';
-    list.hidden = true; panel.hidden = false; panel.textContent = '연결 내역을 불러오는 중입니다.';
+    const title = find('#source-title');
+    title.textContent = link ? '추천/연결' : '상세';
     tools.replaceChildren();
-    if (row) action('상세로', () => detail(row));
+    back.textContent = '닫기';
+    back.onclick = () => dialog.close();
+    panel.textContent = '내역을 불러오는 중입니다.';
+    if (!dialog.open) dialog.showModal();
     try {
       const response = await fetch(url);
       if (!response.ok || response.redirected) throw Error();
@@ -117,62 +134,54 @@
       const form = fragment.content.querySelector('#allocation-form');
       if (!form) throw Error();
       panel.replaceChildren(fragment.content);
-      panel.querySelector('[data-list-return]').remove();
-      panel.querySelectorAll('a').forEach(a => {
-        a.onclick = e => { e.preventDefault(); reconcile(row, a.href); };
-      });
-      const nested = row && form.dataset.kind !== row.dataset.sourceRow;
-      showFlow(form.dataset.target === 'claim', form.dataset.kind === 'invoice');
-      find('[data-name]').hidden = find('[data-amount]').hidden = Boolean(nested || !row);
-      if (nested) action('입출금 연결로', () => reconcile(row, row.querySelector('[data-source-actions] a').href));
-      form.querySelector('#find-target').oninput = e => {
-        for (const tr of form.querySelectorAll('tbody tr')) tr.hidden = !tr.textContent.includes(e.target.value.trim());
-      };
-      const output = form.querySelector('#unassigned');
-      if (!output) return;
-      const inputs = [...form.querySelectorAll('[data-allocation]')];
-      const value = field => /^\d+$/.test(field.value) ? BigInt(field.value) : 0n;
-      const left = () => inputs.reduce((n,field) => n-value(field), BigInt(output.dataset.total));
-      const fmt = n => n.toLocaleString('ko-KR')+'원';
-      function refresh() {
-        output.textContent = '미배분 '+fmt(left());
-        for (const field of inputs) {
-          const balance = BigInt(field.dataset.available)-value(field);
-          const label = form.dataset.kind === 'invoice' ? '미배분 잔액' : form.dataset.target === 'claim' ? '미수금' : '미지급금';
-          field.closest('td').querySelector('[data-remaining]').textContent = field.value ? label+' '+fmt(balance) : '';
-          field.setCustomValidity(value(field)>0n && (balance<0n || left()<0n) ? '배분 가능 금액을 초과했습니다.' : '');
+      const source = row?.querySelector('[data-source-actions]');
+      const edit = source?.querySelector('[data-fin-edit]');
+      const extra = find('[data-extra]');
+      for (const el of source?.querySelectorAll('button,a') || []) {
+        if (el === edit || el === source.querySelector('a')) continue;
+        action(extra, el.textContent.trim(), () => el.click(),
+          el.classList.contains('btn-outline-danger') ? 'outline-danger' : 'outline-secondary');
+      }
+      extra.hidden = extra.children.length === 1;
+      const save = form.elements.amount ? action(tools,'연결 등록',() => form.requestSubmit(),'primary') : null;
+      setupCards(form, save);
+      function show(linking) {
+        title.textContent = linking ? '추천/연결' : form.dataset.kind === 'invoice' ? '세금계산서 상세' : '입출금 상세';
+        panel.querySelectorAll('[data-detail]').forEach(el => el.hidden = linking);
+        find('[data-link]').hidden = !linking;
+        panel.scrollTop = 0;
+        tools.replaceChildren();
+        back.textContent = linking ? '‹ 상세' : previous ? '‹ 입출금 연결' : '닫기';
+        back.onclick = linking ? () => show(false) : previous || (() => dialog.close());
+        if (linking) {
+          if (save) tools.append(save);
+        } else {
+          if (edit) action(tools,'수정',() => { dialog.close(); edit.click(); });
+          action(tools,'추천/연결',() => show(true),'primary');
         }
       }
-      form.oninput = refresh;
-      for (const button of form.querySelectorAll('[data-fill]')) {
-        button.hidden = false;
-        button.onclick = () => {
-          const field = button.closest('td').querySelector('input');
-          const available = BigInt(field.dataset.available), rest = left()+value(field);
-          if (rest > 0n && available > 0n) field.value = String(rest < available ? rest : available);
-          refresh();
-        };
-      }
-      refresh();
+      show(link);
+      panel.querySelectorAll('[data-link] a').forEach(a => {
+        a.onclick = e => { e.preventDefault(); reconcile(null,a.href,false,() => reconcile(row,href)); };
+      });
       for (const item of panel.querySelectorAll('form')) {
         item.onsubmit = async e => {
           e.preventDefault();
-          if (item.dataset.busy) return;
+          if (panel.dataset.busy || (item === form && !e.submitter && (!save || save.disabled))) return;
           const data = new FormData(item,e.submitter);
-          inputs.forEach(input => { if (!input.value) data.delete(input.name); });
-          item.dataset.busy = '1';
+          panel.dataset.busy = '1';
           try {
             const res = await fetch(url, {method:'POST',body:data});
             if (!res.ok || !res.redirected || new URL(res.url).pathname !== url.pathname) {
               alert(res.status===400 ? await res.text() : '연결을 저장할 수 없습니다. 권한과 접속 상태를 확인하세요.');
               return;
             }
-            if (data.has('accept_contract')) {
+            if (data.has('accept_contract') && token === generation) {
               changed = true;
               await reconcile(row,href);
             } else location.reload();
           } catch { alert('저장 결과를 확인하지 못했습니다. 새로고침 후 확인하세요.'); }
-          finally { delete item.dataset.busy; }
+          finally { delete panel.dataset.busy; }
         };
       }
     } catch { if (token === generation) panel.textContent = '연결 내역을 불러오지 못했습니다. 다시 시도하세요.'; }
@@ -197,9 +206,6 @@
         changed = true;
         const modal = form.closest('.modal');
         modal.addEventListener('hidden.bs.modal', () => {
-          find('[data-flow]').replaceChildren();
-          find('[data-name]').hidden = find('[data-amount]').hidden = true;
-          dialog.showModal();
           reconcile(null, new URL(saved.url,location.origin).href);
         },{once:true});
         bootstrap.Modal.getInstance(modal).hide();

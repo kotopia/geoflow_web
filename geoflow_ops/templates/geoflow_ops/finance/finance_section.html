@@ -56,7 +56,7 @@
 <th>연결 상태</th></tr></thead>
 <tbody>
 {% for r in invoices %}
-<tr tabindex="0" data-source-row="invoice" data-raw="{{ r.original_partner }}" data-note="{{ r.memo }}" data-in="{{ r.incoming|yesno:'1,0' }}" data-name="{{ r.partner }}" data-amount="{{ r.total|intcomma }}">
+<tr tabindex="0" data-source-row="invoice">
 <td>{{ r.written_date|date:'Y-m-d' }}</td>
 <td>{{ r.org_unit|default:'-' }}</td>
 <td class="{% if r.incoming %}text-primary{% else %}text-danger{% endif %}" data-ref-field="finance.invoice_type">{{ r.type|default:'-' }}</td>
@@ -109,4 +109,4 @@
 <script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=source-list"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=source-list"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}?v=compact-cards"></script>{% endif %}{% endblock %}
