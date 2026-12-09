@@ -140,7 +140,8 @@ class DirectLinkTests(SimpleTestCase):
         post = dict(candidate="direct:" + str(other["id"]), amount="100",
                     version=source["updated_at"].isoformat(), other_version=other["updated_at"].isoformat())
         post.update(changes)
-        with (patch.object(settlement, "_semantic_code", side_effect=lambda alias, key, default: default),
+        with (patch("geoflow_ops.views_finance._default_project_id", return_value=None),
+              patch.object(settlement, "_semantic_code", side_effect=lambda alias, key, default: default),
               patch.object(settlement, "source_record", side_effect=[self.invoice, self.bank]) as read):
             settlement.save_direct(self.cur, "tenant", kind, source["id"], post)
             self.assertEqual([c.args[1:] for c in read.call_args_list], [
@@ -175,15 +176,46 @@ class DirectLinkTests(SimpleTestCase):
                 self.save()
         self.assertFalse(any("INSERT INTO" in c.args[0] for c in self.cur.execute.call_args_list))
 
-    def test_copy_requires_empty_unsplit_bank_and_full_amount(self):
+    def test_auto_fill_per_field_in_both_directions(self):
+        self.bank["partner_id"] = uuid4()
+        self.invoice["partner_id"] = None
+        self.save("transaction", amount="50")
+        updates = [c.args for c in self.cur.execute.call_args_list if "UPDATE fin." in c.args[0] and "updated_at" not in c.args[0]]
+        self.assertIn("UPDATE fin.transactions SET contract_id", updates[0][0])
+        self.assertEqual(updates[0][1], [self.invoice["contract_id"], None, self.bank["id"]])
+        self.assertIn("UPDATE fin.tax_invoices SET partner_id", updates[1][0])
+        self.assertEqual(updates[1][1], [self.bank["partner_id"], self.invoice["id"]])
+
+    def test_existing_values_require_explicit_decision(self):
+        self.bank.update(contract_id=uuid4(), partner_id=uuid4())
         with self.assertRaises(ValueError):
-            self.save(amount="50", fill_bank="1")
-        for field in ("contract_id", "partner_id", "split", "office_common"):
-            with patch.dict(self.bank, {field: True}), self.assertRaises(ValueError):
-                self.save(fill_bank="1")
+            self.save()
+        self.save(resolve_contract="keep", resolve_partner="bank")
+        updates = [c.args for c in self.cur.execute.call_args_list if "UPDATE fin." in c.args[0] and "updated_at" not in c.args[0]]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][1], [self.bank["partner_id"], self.invoice["id"]])
+
+    def test_office_and_split_protection(self):
+        self.bank["office_common"] = True
+        self.assertEqual([f["field"] for f in settlement.sync_fields(self.invoice, self.bank)], ["partner"])
+        self.bank["split"] = True
+        self.assertEqual(settlement.sync_fields(self.invoice, self.bank), [])
 
     def test_unlink_is_pair_scoped(self):
         self.save("transaction", unlink="1")
         sql, args = self.cur.execute.call_args_list[0].args
         self.assertIn("DELETE FROM fin.invoice_bank_links", sql)
         self.assertEqual(args, [self.invoice["id"], self.bank["id"]])
+
+
+class SourceOrgTests(SimpleTestCase):
+    def test_contract_or_account_must_match_explicit_company(self):
+        from . import finance_security_views as views
+
+        org = str(uuid4())
+        for field in ("contract_id", "account_id"):
+            request = MagicMock(POST={field: str(uuid4()), "my_org_unit_id": org})
+            with patch.object(views, "_linked_org_id", side_effect=lambda a, t, pk, c: org if pk else None):
+                self.assertIsNone(views._validate_contract_account_org("tenant", request))
+                request.POST["my_org_unit_id"] = str(uuid4())
+                self.assertEqual(views._validate_contract_account_org("tenant", request).status_code, 400)

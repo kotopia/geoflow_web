@@ -39,7 +39,7 @@
   const dialog = document.getElementById('category-help');
   const search = dialog.querySelector('input');
   const clear = dialog.querySelector('[data-clear]');
-  const selector = 'select.row-category, #batch-category, #bulk-classify select[name=category_code], #transactionModal select[name=category_code], #parts select[name=category]';
+  const selector = 'select.row-category, #batch-category, #bulk-classify select[name=category_code], form[data-fin-partner-policy="transaction"] select[name=category_code], #parts select[name=category]';
   let select;
   function sync(field) {
     field.nextElementSibling.textContent = field.selectedOptions[0]?.textContent || '분류 선택';
