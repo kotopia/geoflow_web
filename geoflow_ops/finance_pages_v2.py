@@ -384,7 +384,9 @@ def invoice_save(request):
             if record_id:
                 cur.execute("""UPDATE fin.tax_invoices SET written_date=NULLIF(%s,'')::date,issued_date=NULLIF(%s,'')::date,
                     invoice_type=%s,partner_id=%s,contract_id=%s,project_id=%s,my_org_unit_id=%s,claim_id=%s,payment_request_id=%s,
-                    supply_amount=%s,vat_amount=%s,total_amount=%s,approval_no=%s,status=%s,memo=%s,updated_at=now()
+                    supply_amount=%s,vat_amount=%s,total_amount=%s,approval_no=%s,status=%s,
+                    source_note=CASE WHEN source_type='xlsx' AND source_note IS NULL THEN COALESCE(memo,'') ELSE source_note END,
+                    memo=%s,updated_at=now()
                     WHERE id=%s AND is_deleted=false""", params + [str(record_id)])
                 messages.success(request, "세금계산서를 수정했습니다.")
             else:

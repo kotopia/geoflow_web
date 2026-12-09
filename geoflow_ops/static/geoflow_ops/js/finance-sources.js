@@ -201,9 +201,12 @@
           badge.className = 'badge bg-opacity-10 ' + (red ? 'bg-danger text-danger' : 'bg-primary text-primary');
           const date = control(invoice ? 'written_date' : 'transaction_date').value;
           const company = control('my_org_unit_id').selectedOptions[0]?.textContent;
-          heading.querySelector('small').textContent = (date || '날짜 미지정') + '　·　' + (company || '회사 미지정');
+          heading.querySelector('[data-meta]').textContent = (date || '날짜 미지정') + '　·　' + (company || '회사 미지정');
           const partner = control('partner_id');
-          heading.querySelector('.text-break strong').textContent = partner.value ?
+          if (invoice) {
+            heading.querySelector('[data-tax]').textContent = (control('supply_amount').value || '0') + '원 / ' +
+              (control('vat_amount').value || '0') + '원';
+          } else heading.querySelector('.text-break strong').textContent = partner.value ?
             partner.selectedOptions[0].textContent : '거래처 미지정';
           const total = heading.querySelector('[data-hero]');
           total.className = 'ms-auto ' + (!invoice && incoming ? 'text-danger' : 'text-primary');
@@ -292,6 +295,8 @@
           else field?.focus();
         }
       }
+      const candidateButton = find('[data-open-links]');
+      if (candidateButton) candidateButton.onclick = () => show(true);
       show(link);
       for (const item of panel.querySelectorAll('form')) {
         item.onsubmit = async e => {
