@@ -18,6 +18,7 @@ TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
+INVOICE_SOURCE = ("webgisapp", "0072_invoice_source_fields")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
 
@@ -140,6 +141,11 @@ def verify_direct(connection):
     verify_ledger(connection)
 
 
+def verify_invoice_source(connection):
+    with connection.cursor() as cur:
+        cur.execute("SELECT source_item_name,source_note FROM fin.tax_invoices LIMIT 0")
+
+
 class Command(BaseCommand):
     help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
@@ -159,6 +165,8 @@ class Command(BaseCommand):
                     self.activate(tenants, CATEGORIES, verify_categories, options)
                     if all(CATEGORIES in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
                         self.activate(tenants, DIRECT, verify_direct, options)
+                        if all(DIRECT in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+                            self.activate(tenants, INVOICE_SOURCE, verify_invoice_source, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

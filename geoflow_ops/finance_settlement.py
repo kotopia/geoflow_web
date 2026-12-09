@@ -36,7 +36,7 @@ def rows(cursor):
 def source_record(cur, kind, pk, lock):
     table, amount, direction, date = SOURCES[kind]
     invoice_fields = (
-        ",s.status,s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id"
+        ",s.status,s.approval_no,s.issued_date,s.supply_amount,s.vat_amount,s.attachment_id,s.source_item_name,s.source_note,s.source_type"
         if kind == "invoice"
         else """,s.description,s.office_common,s.account_id,s.category_code,s.evidence_type,
              s.evidence_attachment_id AS attachment_id,
@@ -46,7 +46,7 @@ def source_record(cur, kind, pk, lock):
     )
     cur.execute(
         f"""SELECT s.id,s.{amount} AS amount,s.{direction} AS direction,s.{date} AS date,
-        s.partner_id,s.my_org_unit_id,s.contract_id,c.name AS contract,s.updated_at,
+        s.partner_id,s.my_org_unit_id,s.contract_id,c.name AS contract,c.code AS contract_code,s.updated_at,
         s.memo,s.source_partner_name,COALESCE(p.name,s.source_partner_name) AS partner,
         COALESCE(NULLIF(trim(o.label),''),o.name,'') AS org {invoice_fields}
         FROM {table} s LEFT JOIN ctr.contracts c ON c.id=s.contract_id
@@ -57,7 +57,11 @@ def source_record(cur, kind, pk, lock):
     records = rows(cur)
     if not records:
         raise Http404
-    return records[0]
+    record = records[0]
+    if kind == "invoice" and record["source_type"] == "xlsx" and record["source_note"] is None:
+        record["legacy_note"] = record["memo"]
+        record["memo"] = ""
+    return record
 
 
 def target_kind(alias, source_kind, direction):
@@ -453,6 +457,9 @@ def reconcile(request, kind, record_id):
     summary = popup_summary(source, options)
     matched = sum(r["assigned"] for r in direct)
     summary["candidate_count"] += sum(1 for r in direct if r["recommended"] and not r["assigned"])
+    if kind == "invoice":
+        summary["bank_candidates"] = sum(1 for row in direct if row["recommended"] and not row["assigned"])
+        summary["settled"] = bool(matched and matched == source["amount"])
     if matched:
         summary["related_total"] = matched
     return render(

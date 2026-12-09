@@ -219,3 +219,26 @@ class SourceOrgTests(SimpleTestCase):
                 self.assertIsNone(views._validate_contract_account_org("tenant", request))
                 request.POST["my_org_unit_id"] = str(uuid4())
                 self.assertEqual(views._validate_contract_account_org("tenant", request).status_code, 400)
+
+
+class InvoicePresentationTests(SimpleTestCase):
+    def test_invoice_heading_note_and_confirmed_status(self):
+        source = dict(source_item_name="측량조사 용역", contract_code="C26001", source_note="원본 비고",
+                      partner="수도사업소", memo="사용자 기록", amount=110, supply_amount=100, vat_amount=10)
+        context = dict(kind="invoice", target="claim", source=source, summary={"bank_candidates": 1})
+        template = "geoflow_ops/finance/_source_popup.html"
+        html = render_to_string(template, context)
+        self.assertLess(html.index("측량조사 용역"), html.index("수도사업소"))
+        for expected in ("100원 / 10원", "C26001", "원본 비고", "사용자 기록", "data-open-links"):
+            self.assertIn(expected, html)
+        context.update(summary={"settled": True}, direct_amount=110, direct_rest=0)
+        html = render_to_string(template, context)
+        self.assertIn("정산이 완료되었습니다", html)
+        self.assertNotIn("data-open-links", html)
+
+    def test_hometax_source_columns(self):
+        from .finance_import_views_v3 import _headers
+
+        mapping = _headers(["작성일자", "품목명", "비고", "거래처"])
+        self.assertEqual(mapping["source_item_name"], 1)
+        self.assertEqual(mapping["source_note"], 2)

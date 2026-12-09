@@ -41,12 +41,14 @@ HEADER_ALIASES = {
     "category": {"분류", "수입지출분류", "계정분류"},
     "evidence_type": {"증빙", "증빙유형"},
     "memo": {"비고", "메모"},
+    "source_item_name": {"품목명", "품목", "품목명칭"},
+    "source_note": {"비고", "비고란"},
 }
 
 INVOICE_FIELDS = {
     "written_date", "issued_date", "invoice_type", "partner", "supplier_name", "supplier_biz_no",
     "recipient_name", "recipient_biz_no", "contract", "supply_amount", "vat_amount", "total_amount",
-    "approval_no", "status", "memo",
+    "approval_no", "status", "source_item_name", "source_note",
 }
 TRANSACTION_FIELDS = {
     "transaction_date", "transaction_type", "amount", "partner", "contract", "account", "description",
@@ -387,7 +389,6 @@ def _invoice_preview(alias, ws, mapping, header_row, direction_pref):
 
         approval_no = str(_cell(row, mapping, "approval_no") or "").strip() or None
         status = _ref_code(alias, "finance.invoice_status", _cell(row, mapping, "status")) or issued_code
-        memo = str(_cell(row, mapping, "memo") or "").strip()
         display_date = issued or written
         payload = {
             "written_date": written.isoformat() if written else "",
@@ -400,7 +401,9 @@ def _invoice_preview(alias, ws, mapping, header_row, direction_pref):
             "contract_id": contract_id or "",
             "project_id": project_id or "",
             "supply_amount": str(supply), "vat_amount": str(vat), "total_amount": str(total),
-            "approval_no": approval_no or "", "status": status or "", "memo": memo,
+            "approval_no": approval_no or "", "status": status or "", "memo": "",
+            "source_note": str(_cell(row, mapping, "source_note") or "").strip(),
+            "source_item_name": str(_cell(row, mapping, "source_item_name") or "").strip(),
         }
         payload["fingerprint"] = _hash([invoice_type, payload["display_date"], source_partner_biz or _norm_company(source_partner_name), supply, vat, total])
         duplicate = _existing_invoice(alias, payload) if not errors else None

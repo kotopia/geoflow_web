@@ -178,17 +178,18 @@ def _commit_preview(alias, preview, selected, request):
                         INSERT INTO fin.tax_invoices(
                             written_date,issued_date,invoice_type,partner_id,contract_id,project_id,my_org_unit_id,
                             supply_amount,vat_amount,total_amount,approval_no,status,memo,created_by,source_type,
-                            source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id
+                            source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id,source_item_name,source_note
                         ) VALUES(
                             NULLIF(%s,'')::date,NULLIF(%s,'')::date,%s,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,
-                            %s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid
+                            %s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid,NULLIF(%s,''),%s
                         )
                         """,
                         [payload.get("written_date", ""), payload.get("issued_date", ""), payload.get("invoice_type", ""),
                          payload.get("partner_id", ""), payload.get("contract_id", ""), payload.get("project_id", ""), payload.get("my_org_unit_id", ""),
                          payload.get("supply_amount", "0"), payload.get("vat_amount", "0"), payload.get("total_amount", "0"),
-                         payload.get("approval_no", ""), payload.get("status", ""), payload.get("memo", ""), _actor(request),
-                         payload.get("source_partner_name", ""), payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id],
+                         payload.get("approval_no", ""), payload.get("status", ""), "", _actor(request),
+                         payload.get("source_partner_name", ""), payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id,
+                         payload.get("source_item_name", ""), payload.get("source_note", payload.get("memo", ""))],
                     )
                 else:
                     cur.execute(
