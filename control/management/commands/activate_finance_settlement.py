@@ -18,6 +18,7 @@ TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
+ACCOUNT_ALIASES = ("webgisapp", "0074_finance_account_card_alias")
 INVOICE_SOURCE = ("webgisapp", "0072_invoice_source_fields")
 FINANCE_BASE = ("webgisapp", "0034_finance_account_card_trash")
 
@@ -141,6 +142,12 @@ def verify_direct(connection):
     verify_ledger(connection)
 
 
+def verify_account_aliases(connection):
+    with connection.cursor() as cur:
+        cur.execute("SELECT display_alias FROM fin.accounts LIMIT 0")
+        cur.execute("SELECT display_alias FROM fin.cards LIMIT 0")
+
+
 def verify_invoice_source(connection):
     with connection.cursor() as cur:
         cur.execute("SELECT source_item_name,source_note FROM fin.tax_invoices LIMIT 0")
@@ -167,6 +174,8 @@ class Command(BaseCommand):
                         self.activate(tenants, DIRECT, verify_direct, options)
                         if all(DIRECT in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
                             self.activate(tenants, INVOICE_SOURCE, verify_invoice_source, options)
+                            if all(INVOICE_SOURCE in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+                                self.activate(tenants, ACCOUNT_ALIASES, verify_account_aliases, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

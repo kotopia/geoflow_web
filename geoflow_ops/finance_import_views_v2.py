@@ -413,6 +413,7 @@ def _invoice_preview(alias, ws, mapping, header_row, direction_pref):
             "status_label": {"new": "신규", "warning": "확인", "duplicate": "중복 의심", "error": "저장 불가"}[status_key],
             "message": " / ".join(errors or warnings), "duplicate": duplicate, "payload": payload,
             "display": {
+                "direction": "in" if invoice_type == sales_code else "out" if invoice_type == purchase_code else "",
                 "date": payload["display_date"], "partner": source_partner_name or "-", "contract": str(_cell(row, mapping, "contract") or "-"),
                 "supply": str(supply), "vat": str(vat), "total": str(total), "approval_no": approval_no or "-",
             },

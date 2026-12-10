@@ -18,7 +18,7 @@
     <option value="unassigned" {% if ledger.attribution == 'unassigned' %}selected{% endif %}>미지정</option>
     {% for c in contracts %}<option value="{{ c.id }}" {% if ledger.attribution == c.id %}selected{% endif %}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
   </select>{% endif %}
-  <input type="search" class="form-control" style="width:13rem" name="q" aria-label="검색어" placeholder="사업명, 거래처, 메모 검색" value="{{ request.GET.q }}">
+  <input type="search" class="form-control" style="width:13rem" name="q" aria-label="검색어" placeholder="{% if ledger %}적요, 사업명, 거래처 검색{% else %}품목명, 사업명, 거래처 검색{% endif %}" value="{{ request.GET.q }}">
   <button type="submit" class="btn btn-outline-secondary">조회</button>
   <div class="ms-auto d-flex align-items-center gap-1 flex-wrap" aria-label="조회 기간">
    <div class="btn-group me-1">

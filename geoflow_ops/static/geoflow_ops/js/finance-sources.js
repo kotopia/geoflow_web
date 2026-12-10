@@ -128,7 +128,7 @@
     filter();
   }
 
-  async function reconcile(row, href, link = true, focusField = null) {
+  async function reconcile(row, href, link = true) {
     restoreEditor();
     const token = ++generation;
     const url = new URL(href);
@@ -152,9 +152,10 @@
       panel.replaceChildren(fragment.content);
       const source = row?.querySelector('[data-source-actions]');
       const edit = source?.querySelector('[data-fin-edit]');
+      const remove = source?.querySelector('.btn-outline-danger');
       const extra = find('[data-extra]');
       for (const el of source?.querySelectorAll('button,a') || []) {
-        if (el === edit || el === source.querySelector('a')) continue;
+        if (el === remove || el === edit || el === source.querySelector('a')) continue;
         action(extra, el.textContent.trim(), () => el.click(),
           el.classList.contains('btn-outline-danger') ? 'outline-danger' : 'outline-secondary');
       }
@@ -172,11 +173,12 @@
         if (linking) {
           if (save) tools.append(save);
         } else {
+          if (remove) action(tools,'삭제',() => remove.click(),'outline-danger');
           if (edit) action(tools,'수정',() => startEdit());
           action(tools,'추천/연결',() => show(true),'primary');
         }
       }
-      function startEdit(focus) {
+      function startEdit() {
         const editor = find('[data-editor]');
         const locked = editor.hasAttribute('data-locked');
         const invoice = form.dataset.kind === 'invoice';
@@ -289,11 +291,7 @@
         tools.replaceChildren();
         action(tools,'변경사항 저장',() => fields.requestSubmit(),'primary');
         panel.scrollTop = 0;
-        if (focus) {
-          const field = control(focus);
-          if (field?._finChoice) field._finChoice.showDropdown();
-          else field?.focus();
-        }
+
       }
       const candidateButton = find('[data-open-links]');
       if (candidateButton) candidateButton.onclick = () => show(true);
@@ -318,7 +316,6 @@
           finally { delete panel.dataset.busy; }
         };
       }
-      if (focusField && edit) startEdit(focusField);
     } catch { if (token === generation) { restoreEditor(); panel.textContent = '연결 내역을 불러오지 못했습니다. 다시 시도하세요.'; } }
   }
 
@@ -356,10 +353,7 @@
   }
   for (const row of document.querySelectorAll('[data-source-row]')) {
     row.onclick = event => {
-      const select = event.target.closest('[data-field]');
-      if (select) {
-        reconcile(row, row.querySelector('[data-source-actions] a').href, false, select.dataset.field);
-      } else if (event.target.closest('[data-detail-open]') ||
+      if (event.target.closest('[data-detail-open]') ||
                  (!event.target.closest('a,button,form,input,select,textarea,label') && !getSelection().toString())) {
         detail(row);
       }

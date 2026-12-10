@@ -65,7 +65,7 @@
     const matches = rank(row,normalize(query));
     for (const {c} of matches) add(c.id,c.label,c.clientName);
     if (!matches.length) popup.textContent = '일치하는 계약이 없습니다.';
-    add('office','사무실 공통');
+    if (contracts.byId.office) add('office','사무실 공통');
     add('','귀속 해제');
     const box = input.getBoundingClientRect();
     const above = box.top > innerHeight - box.bottom;
