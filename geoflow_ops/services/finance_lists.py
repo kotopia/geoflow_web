@@ -35,7 +35,7 @@ def filter_sources(query, rows, period, *, invoice, directions):
         if state in ("none", "partial", "full") and state != row["link_state"]:
             continue
         if search and not any(search in str(row.get(k) or "").casefold() for k in
-                              ("contract", "partner", "approval_no", "description", "memo", "original_partner")):
+                              ("contract", "contract_code", "source_item_name", "partner", "approval_no", "description", "memo", "original_partner")):
             continue
         result.append(row)
     return result

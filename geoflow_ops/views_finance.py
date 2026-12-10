@@ -519,9 +519,11 @@ def record_soft_delete(request, kind, record_id):
     with transaction.atomic(using=alias), connections[alias].cursor() as cur:
         if kind in ("invoice", "transaction"):
             cur.execute(f"SELECT id FROM {table} WHERE id=%s FOR UPDATE", [record_id])
-            cur.execute(f"SELECT 1 FROM fin.invoice_bank_links WHERE {kind}_id=%s LIMIT 1", [record_id])
+            cur.execute(f"""SELECT 1 FROM fin.invoice_bank_links WHERE {kind}_id=%s
+                                UNION ALL SELECT 1 FROM fin.confirmed_links WHERE {kind}_id=%s LIMIT 1""",
+                        [record_id, record_id])
             if cur.fetchone():
-                messages.error(request, "세금계산서와 입출금의 직접 연결을 먼저 해제하세요.")
+                messages.error(request, "삭제 전에 추천/연결에서 연결된 정산 내역을 먼저 해제하세요.")
                 return redirect("tenant:finance_invoices" if kind == "invoice" else "tenant:finance_ledger")
         cur.execute(
             f"UPDATE {table} SET is_deleted=true,deleted_at=now(),deleted_by=%s,updated_at=now() WHERE id=%s AND is_deleted=false",

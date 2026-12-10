@@ -46,7 +46,7 @@ def _choices(alias):
         partners = [{"id": r[0], "name": r[1]} for r in cur.fetchall()]
         cur.execute(
             """
-            SELECT a.id::text,a.bank_name,a.account_name,a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
+            SELECT a.id::text,a.bank_name,COALESCE(NULLIF(to_jsonb(a)->>'display_alias',''),a.account_name),a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM fin.accounts a LEFT JOIN ops.my_org_units o ON o.id=a.my_org_unit_id
              WHERE a.active=true ORDER BY o.name,a.bank_name,a.account_name
             """

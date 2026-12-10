@@ -134,10 +134,25 @@
       const button = event.target.closest("[data-fin-attachment-download]");
       if (button) downloadAttachment(button.closest("[data-fin-attachment-panel]"));
     });
-    document.querySelectorAll("[data-fin-import-open]").forEach(function(b){b.addEventListener("click",function(){var f=document.querySelector("[data-fin-import-frame]");if(f)f.src=window.location.origin+"/finance/import/?modal=1&import_type="+encodeURIComponent(b.dataset.importType||"transaction");});});
+    function resizeImport(frame, preview) {
+      frame.closest('.modal-dialog').classList.toggle('modal-xl', preview);
+      frame.parentElement.style.height = preview ? '78vh' : 'min(420px,72vh)';
+    }
+    document.querySelectorAll('[data-fin-import-open]').forEach(button => {
+      button.addEventListener('click', () => {
+        const frame = document.querySelector('[data-fin-import-frame]');
+        if (!frame) return;
+        resizeImport(frame, false);
+        const query = new URLSearchParams({modal:'1', import_type:button.dataset.importType || 'transaction'});
+        frame.src = '/finance/import/?' + query;
+      });
+    });
     window.addEventListener("message", function(event) {
       const frame = document.querySelector("[data-fin-import-frame]");
       if (!frame || event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
+      if (event.data?.type === "finance-import-layout") {
+        resizeImport(frame, event.data.preview === true);
+      }
       if (event.data?.type === "finance-import-complete") window.location.reload();
       if (event.data?.type === "finance-import-saved") {
         frame.closest(".modal").addEventListener("hidden.bs.modal", () => window.location.reload(), {once:true});

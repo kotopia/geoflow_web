@@ -115,7 +115,7 @@ def _master_data(alias):
 
         cur.execute(
             """
-            SELECT a.id::text,a.bank_name,a.account_name,COALESCE(a.account_number,''),a.currency,a.active,
+            SELECT a.id::text,a.bank_name,COALESCE(NULLIF(to_jsonb(a)->>'display_alias',''),a.account_name),COALESCE(a.account_number,''),a.currency,a.active,
                    a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,'')
               FROM fin.accounts a
               LEFT JOIN ops.my_org_units o ON o.id=a.my_org_unit_id
@@ -187,7 +187,8 @@ def _rows(alias, section=None, *, contract_id=""):
                        i.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),i.claim_id::text,i.payment_request_id::text,
                        i.supply_amount,i.vat_amount,i.total_amount,COALESCE(i.approval_no,''),COALESCE(i.status,''),
                        COALESCE(i.memo,''),COALESCE(i.source_type,'manual'),i.attachment_id::text,
-                       GREATEST(links.allocated,direct.matched),i.source_partner_name
+                       GREATEST(links.allocated,direct.matched),i.source_partner_name,
+                       to_jsonb(i)->>'source_item_name',k.code
                   FROM fin.tax_invoices i
                   LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated FROM fin.confirmed_links
                              WHERE invoice_id IS NOT NULL GROUP BY invoice_id) links ON links.invoice_id=i.id
@@ -205,7 +206,8 @@ def _rows(alias, section=None, *, contract_id=""):
                 {"id": r[0], "written_date": r[1], "issued_date": r[2], "type": r[3], "partner_id": r[4] or "",
                  "partner": r[5], "contract_id": r[6] or "", "contract": r[7], "org_unit_id": r[8] or "", "org_unit": r[9],
                  "claim_id": r[10] or "", "payment_request_id": r[11] or "", "supply": r[12], "vat": r[13], "total": r[14],
-                 "approval_no": r[15], "status": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "allocated": r[20], "original_partner": r[21] or ""}
+                 "approval_no": r[15], "status": r[16], "memo": r[17], "source_type": r[18], "attachment_id": r[19] or "", "allocated": r[20], "original_partner": r[21] or "",
+                 "source_item_name": r[22] or "", "contract_code": r[23] or ""}
                 for r in cur.fetchall()
             ]
 
@@ -240,7 +242,7 @@ def _rows(alias, section=None, *, contract_id=""):
             cur.execute(
                 """
                 SELECT t.id::text,t.transaction_date,COALESCE(t.transaction_type,''),COALESCE(part.amount,t.amount),t.partner_id::text,
-                       COALESCE(p.name,t.source_partner_name,''),t.account_id::text,COALESCE(a.bank_name||' '||a.account_name,''),
+                       COALESCE(p.name,t.source_partner_name,''),t.account_id::text,COALESCE(NULLIF(to_jsonb(a)->>'display_alias',''),a.bank_name||' '||a.account_name,''),
                        COALESCE(t.description,''),CASE WHEN part.line IS NULL THEN t.contract_id ELSE part.contract_id END::text,COALESCE(k.name,''),t.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),
                        t.claim_id::text,t.payment_request_id::text,COALESCE(pc.code,t.category_code,''),COALESCE(t.evidence_type,''),
                        COALESCE(t.memo,''),COALESCE(t.source_type,'manual'),t.evidence_attachment_id::text,COALESCE(part.office,t.office_common),t.import_batch_id::text,
