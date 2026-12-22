@@ -3,64 +3,129 @@
 {% block title %}계좌·카드 | Finance{% endblock %}
 {% block content %}
 {% include "geoflow_ops/finance/_nav.html" with finance_section="settings" %}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-  <div><h1 class="h3 mb-1">계좌·카드</h1><div class="text-muted">계좌와 법인카드를 나의 기업정보의 귀속회사에 연결합니다.</div></div>
-  <a href="{% url 'tenant:finance_page' %}" class="btn btn-outline-secondary btn-sm">청구/지급</a>
+<style>
+.money-source-icon{display:inline-grid;place-items:center;border-radius:.45rem;background:#edf3ff;color:#416cd1;width:36px;height:36px;font-size:17px}
+.money-source-icon.card-kind{color:#7156b1;background:#f2efff}
+#source-list tr{cursor:pointer}
+#source-list td{padding-block:.75rem}
+#source-list td:first-child{min-width:13rem}
+#source-list tr:focus-visible{outline:2px solid var(--bs-primary);outline-offset:-2px}
+#source-dialog{width:min(570px,96vw);max-height:94dvh;border:0;border-radius:6px;color:inherit;padding:0}
+#source-dialog::backdrop{background:#17212f70}
+#source-dialog .modal-header,#source-dialog .modal-footer{padding:1rem 1.4rem}
+#source-dialog .modal-body{padding:1.3rem 1.4rem}
+#source-dialog dl{display:grid;grid-template-columns:26% 1fr;gap:1rem}
+#source-dialog dt{color:var(--bs-secondary);font-weight:400}
+#source-dialog dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+#source-dialog [hidden],#source-list [hidden]{display:none!important}
+</style>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">계좌·카드</h1>
+  {% if can_write %}<button type="button" id="source-add" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i> 추가</button>{% endif %}
 </div>
-{% if messages %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}{% endif %}
-
-<div class="row g-3">
-  <div class="col-xl-6"><div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h5 class="card-title mb-0">계좌 목록</h5>{% if can_write %}<button type="button" class="btn btn-sm btn-outline-primary" data-create="account">+ 추가</button>{% endif %}</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>귀속회사</th><th>은행</th><th>계좌명</th><th>계좌번호</th><th>상태</th><th></th></tr></thead><tbody>
-  {% for a in accounts %}<tr class="{% if not a.active %}text-muted{% endif %}"><td>{{ a.org_unit_name|default:'-' }}</td><td>{{ a.bank_name }}</td><td>{{ a.display_alias|default:a.account_name }}<br>{{ a.holder|default:"" }}</td><td>{{ a.account_number|default:'-' }}</td><td>{% if a.active %}<span class="badge bg-success">사용</span>{% else %}<span class="badge bg-secondary">삭제됨</span>{% endif %}</td><td class="text-end text-nowrap">{% include "geoflow_ops/finance/record_file.html" with kind="account" attachment=a.attachment id=a.id label="통장사본" %}{% if can_write %}<button type="button" class="btn btn-sm btn-outline-secondary js-account-edit" data-id="{{ a.id }}" data-org="{{ a.org_unit_id }}" data-holder="{{ a.holder|default_if_none:'' }}" data-bank="{{ a.bank_name|escape }}" data-alias="{{ a.display_alias }}" data-name="{{ a.account_name|escape }}" data-number="{{ a.account_number|escape }}" data-currency="{{ a.currency|escape }}" data-memo="{{ a.memo|default:''|escape }}">수정</button> {% if a.active %}<form method="post" action="{% url 'tenant:finance_account_delete' a.id %}" class="d-inline" onsubmit="return confirm('이 계좌를 삭제하시겠습니까? 과거 거래 연결은 유지됩니다.');">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="text-center text-muted py-4">등록된 계좌가 없습니다.</td></tr>{% endfor %}
-  </tbody></table></div></div></div>
-  <div class="col-xl-6"><div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h5 class="card-title mb-0">법인카드 목록</h5>{% if can_write %}<button type="button" class="btn btn-sm btn-outline-primary" data-create="card">+ 추가</button>{% endif %}</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>귀속회사</th><th>카드사</th><th>카드명</th><th>번호</th><th>상태</th><th></th></tr></thead><tbody>
-  {% for c in cards %}<tr class="{% if not c.active %}text-muted{% endif %}"><td>{{ c.org_unit_name|default:'-' }}</td><td>{{ c.issuer }}</td><td>{{ c.display_alias|default:c.card_name }}<br>{{ c.custodian|default:"" }}{% for a in accounts %}{% if a.id == c.settlement_account|stringformat:"s" %} · {{ a.display_alias|default:a.account_name }}{% endif %}{% endfor %}</td><td>{{ c.masked_number|default:'-' }}</td><td>{% if c.active %}<span class="badge bg-success">사용</span>{% else %}<span class="badge bg-secondary">삭제됨</span>{% endif %}</td><td class="text-end text-nowrap">{% include "geoflow_ops/finance/record_file.html" with kind="card" attachment=c.attachment id=c.id label="카드 사진" %}{% if can_write %}<button type="button" class="btn btn-sm btn-outline-secondary js-card-edit" data-id="{{ c.id }}" data-org="{{ c.org_unit_id }}" data-custodian="{{ c.custodian|default_if_none:'' }}" data-settlement="{{ c.settlement_account|default_if_none:'' }}" data-issuer="{{ c.issuer|escape }}" data-alias="{{ c.display_alias }}" data-name="{{ c.card_name|escape }}" data-number="{{ c.masked_number|escape }}" data-memo="{{ c.memo|escape }}">수정</button> {% if c.active %}<form method="post" action="{% url 'tenant:finance_card_delete' c.id %}" class="d-inline" onsubmit="return confirm('이 카드를 삭제하시겠습니까? 과거 사용 이력 연결은 유지됩니다.');">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">삭제</button></form>{% endif %}{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="text-center text-muted py-4">등록된 카드가 없습니다.</td></tr>{% endfor %}
-  </tbody></table></div></div></div>
+{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }} py-2">{{ message }}</div>{% endfor %}
+<div class="card">
+  <div class="card-header d-flex gap-2 flex-wrap">
+    <div id="source-types" class="btn-group me-auto" role="group" aria-label="구분">
+      <button class="btn btn-outline-primary active" data-kind="">전체 <small></small></button>
+      <button class="btn btn-outline-primary" data-kind="account">계좌 <small></small></button>
+      <button class="btn btn-outline-primary" data-kind="card">법인카드 <small></small></button>
+    </div>
+    <input class="form-control" style="max-width:19rem" type="search" id="source-search" aria-label="검색" placeholder="별칭, 은행·카드사, 번호 끝 4자리 검색">
+    <select class="form-select w-auto" id="source-state" aria-label="사용 상태"><option value="">전체 상태</option><option value="1">사용 중</option><option value="0">사용 중지</option></select>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle text-nowrap mb-0">
+      <thead class="table-light"><tr><th>별칭 / 구분</th><th>은행·카드사</th><th>계좌·카드번호</th><th>예금주 / 담당자</th><th>결제계좌</th><th>귀속회사</th><th>상태</th><th></th></tr></thead>
+      <tbody id="source-list">
+      {% for item in items %}
+        <tr tabindex="0" data-index="{{ forloop.counter0 }}" data-url="{% url 'tenant:finance_number' item.kind item.id %}" aria-haspopup="dialog" data-delete="{% url 'tenant:finance_record_delete' item.kind item.id %}">
+          <td><div class="d-flex align-items-center gap-3">
+            {% if item.kind == 'account' %}<span class="money-source-icon"><i class="fas fa-landmark" aria-hidden="true"></i></span>
+            {% else %}<span class="money-source-icon card-kind"><i class="far fa-credit-card" aria-hidden="true"></i></span>{% endif %}
+            <div><strong>{{ item.label }}</strong><small class="d-block text-muted">{% if item.kind == 'account' %}계좌{% else %}법인카드{% endif %}</small></div>
+          </div></td>
+          <td>{{ item.bank }}</td><td>{{ item.number|default:"—" }}</td><td>{{ item.owner|default:"—" }}</td>
+          <td>{{ item.settlement_label|default:"—" }}</td><td>{{ item.org_unit_name }}</td>
+          <td>{% if item.active %}<span class="text-success">● 사용 중</span>{% else %}<span class="text-muted">● 사용 중지</span>{% endif %}</td>
+          <td><i class="fas fa-chevron-right text-muted" aria-hidden="true"></i></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div id="source-count" class="card-footer text-muted" aria-live="polite"></div>
 </div>
-{% if can_write %}
-<div class="row g-3 mb-3">
-  <div id="account-editor" hidden class="col-12"><div class="card h-100"><div class="card-header"><h5 class="card-title mb-0" id="account-form-title">계좌 등록</h5></div><div class="card-body">
-    <form method="post" action="{% url 'tenant:finance_account_save' %}" id="account-form" class="row g-2">{% csrf_token %}<input type="hidden" name="record_id">
-      <div class="col-12"><label class="form-label">귀속회사 *</label><select name="my_org_unit_id" class="form-select" required><option value="">선택</option>{% for o in org_units %}<option value="{{ o.id }}">{{ o.name }}{% if o.biz_no %} · {{ o.biz_no }}{% endif %}</option>{% endfor %}</select></div>
-      <div class="col-md-6"><label class="form-label">은행 *</label><input name="bank_name" class="form-control" required></div>
-      <label class="col-md-6">별칭<input class="form-control" name="display_alias" placeholder="주거래 통장"></label><div class="col-md-6"><label class="form-label">계좌명 *</label><input name="account_name" class="form-control" required></div>
-      <div class="col-md-8"><label class="form-label">계좌번호</label><input name="account_number" class="form-control"></div>
-      <div class="col-md-4"><label class="form-label">통화</label><input name="currency" class="form-control" value="KRW"></div><label>예금주<input class="form-control" name="holder"></label>
-      <div class="col-12"><label class="form-label">비고</label><textarea name="memo" class="form-control" rows="2"></textarea></div>
-      <div class="col-12 d-flex gap-2"><button class="btn btn-primary" id="account-submit">계좌 등록</button><button type="button" class="btn btn-outline-secondary d-none" id="account-cancel">취소</button></div>
-    </form>
-  </div></div></div>
-  <div id="card-editor" hidden class="col-12"><div class="card h-100"><div class="card-header"><h5 class="card-title mb-0" id="card-form-title">법인카드 등록</h5></div><div class="card-body">
-    <form method="post" action="{% url 'tenant:finance_card_save' %}" id="card-form" class="row g-2">{% csrf_token %}<input type="hidden" name="record_id">
-      <div class="col-12"><label class="form-label">귀속회사 *</label><select name="my_org_unit_id" class="form-select" required><option value="">선택</option>{% for o in org_units %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select></div>
-      <div class="col-md-6"><label class="form-label">카드사 *</label><input name="issuer" class="form-control" required></div>
-      <label class="col-md-6">별칭<input class="form-control" name="display_alias" placeholder="현장 경비용"></label><div class="col-md-6"><label class="form-label">카드명 *</label><input name="card_name" class="form-control" required></div>
-      <div class="col-12"><label class="form-label">마스킹 카드번호</label><input name="masked_number" class="form-control" placeholder="1234-****-****-5678"></div>
-<label>담당자<input class="form-control" name="custodian"></label>
-<label>결제계좌<select class="form-select" name="settlement_account_id"><option value="">미지정</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.org_unit_name }} · {{ a.bank_name }} {{ a.display_alias|default:a.account_name }}</option>{% endfor %}</select></label>
-      <div class="col-12"><label class="form-label">비고</label><textarea name="memo" class="form-control" rows="2"></textarea></div>
-      <div class="col-12 d-flex gap-2"><button class="btn btn-primary" id="card-submit">카드 등록</button><button type="button" class="btn btn-outline-secondary d-none" id="card-cancel">취소</button></div>
-    </form>
-  </div></div></div>
-</div>
-{% endif %}
-
+{{ items|json_script:"source-data" }}
+<dialog id="source-dialog" aria-labelledby="source-title" class="shadow" data-can-reveal="{{ can_reveal_card|yesno:'1,0' }}">
+  <div class="modal-header"><h2 class="modal-title h4" id="source-title"></h2><button class="btn-close" aria-label="닫기" data-close></button></div>
+  <section id="source-detail">
+    <div class="modal-body">
+      <div class="d-flex align-items-center gap-3 mb-3 pb-3 border-bottom" id="source-hero"></div>
+      <dl id="source-fields"></dl>
+      {% for item in items %}
+      <div data-file="{{ forloop.counter0 }}" hidden>
+        {% if item.kind == 'account' %}{% include "geoflow_ops/finance/record_file.html" with kind="account" attachment=item.attachment id=item.id label="통장사본" %}
+        {% else %}{% include "geoflow_ops/finance/record_file.html" with kind="card" attachment=item.attachment id=item.id label="카드 사진" %}
+        <small class="text-muted">카드번호와 보안코드를 가린 사본만 첨부하세요.</small>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline-secondary me-auto" data-close>닫기</button>
+      {% if can_write %}
+      <button class="btn btn-outline-danger" id="source-remove"><i class="far fa-trash-alt me-1" aria-hidden="true"></i>삭제</button>
+      <button class="btn btn-primary ms-2" id="source-edit">수정</button>
+      {% endif %}
+    </div>
+  </section>
+  {% if can_write %}
+  <form method="post" id="source-delete" hidden>
+    {% csrf_token %}
+    <div class="modal-body"><strong id="delete-label"></strong> 항목을 삭제함으로 이동할까요?
+      <p class="mt-2 mb-0 text-muted">과거 거래 기록은 유지되며 삭제함에서 복원할 수 있습니다.</p>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary me-auto" data-cancel>취소</button><button class="btn btn-danger">삭제함으로 이동</button></div>
+  </form>
+  <form method="post" id="source-editor" hidden autocomplete="off" data-org="{{ finance_selected_org }}"
+        data-account="{% url 'tenant:finance_account_save' %}" data-card="{% url 'tenant:finance_card_save' %}">
+    {% csrf_token %}<input type="hidden" name="record_id">
+    <div class="modal-body">
+      <div class="mb-3" id="choose-kind">
+        <div class="d-flex gap-2">
+          <button class="btn btn-outline-primary w-50 py-2" type="button" data-kind="account"><i class="fas fa-landmark me-1"></i> 계좌</button>
+          <button class="btn btn-outline-primary w-50 py-2" type="button" data-kind="card"><i class="far fa-credit-card me-1"></i> 법인카드</button>
+        </div>
+      </div>
+      <div class="row g-3">
+        <label class="col-sm-6">귀속회사 *
+          <select name="my_org_unit_id" class="form-select" required><option value="">선택</option>
+          {% for o in org_units %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select>
+        </label>
+        <label class="col-sm-6">별칭<input class="form-control" name="display_alias"></label>
+        <label class="col-sm-6"><span id="bank-label"></span> *<input class="form-control" id="bank-field" required maxlength="120"></label>
+        <label class="col-sm-6"><span id="name-label"></span> *<input class="form-control" id="name-field" required maxlength="150"></label>
+        <label class="col-sm-6">예금주<input class="form-control" name="holder"></label>
+        <label class="col-sm-6">통화<input class="form-control" name="currency" value="KRW" maxlength="10"></label>
+        <label class="col-sm-6">담당자<input class="form-control" name="custodian"></label>
+        <label class="col-sm-6">결제계좌<select class="form-select" name="settlement_account_id"></select></label>
+        <label class="col-12">계좌번호<input class="form-control" name="account_number" maxlength="100" placeholder="전체 계좌번호" autocomplete="off"></label>
+        <label class="col-12">카드번호<input class="form-control" type="password" name="card_number" inputmode="numeric" autocomplete="new-password"
+          {% if card_key %}maxlength="24" placeholder="전체 카드번호 또는 끝 4자리"{% else %}maxlength="4" placeholder="끝 4자리" pattern="[0-9]{4}"{% endif %}>
+          <small class="text-muted">{% if card_key %}전체 번호는 암호화해 저장합니다.{% else %}전체 번호는 전용 암호화 키 설정 후 등록할 수 있습니다.{% endif %} CVC·CVV는 입력하지 마세요.</small>
+        </label>
+        <small class="col-12 text-muted" id="number-hint" hidden></small>
+        <label class="col-12">사용 상태<select name="active" class="form-select"><option value="1">사용 중</option><option value="0">사용 중지</option></select></label>
+        <label class="col-12">메모<textarea class="form-control" name="memo" rows="2"></textarea></label>
+      </div>
+      <p id="form-error" class="text-danger mb-0" role="alert"></p>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary me-auto" data-cancel>취소</button><button id="source-submit" class="btn btn-primary">등록</button></div>
+  </form>
+  {% endif %}
+</dialog>
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}"></script>
-<script>
-(function(){
-  function bind(formId, editSelector, cancelId, titleId, submitId, fields, createLabel, editLabel){
-    var form=document.getElementById(formId), cancel=document.getElementById(cancelId), title=document.getElementById(titleId), submit=document.getElementById(submitId);
-    if(!form)return;
-    var kind=formId.split('-')[0], editor=document.getElementById(kind+'-editor');
-    function open(){editor.hidden=false;cancel.classList.remove('d-none');editor.scrollIntoView({block:'nearest'});}
-    document.querySelector('[data-create="'+kind+'"]').addEventListener('click',function(){reset();open();form.querySelector('select').focus();});
-    function reset(){editor.hidden=true;form.reset();form.elements.record_id.value='';if(title)title.textContent=createLabel;if(submit)submit.textContent=createLabel;if(cancel)cancel.classList.add('d-none');}
-    document.querySelectorAll(editSelector).forEach(function(btn){btn.addEventListener('click',function(){open();form.elements.record_id.value=btn.dataset.id||'';fields.forEach(function(pair){var el=form.elements[pair[0]];if(el)el.value=btn.dataset[pair[1]]||'';});if(title)title.textContent=editLabel;if(submit)submit.textContent='수정 저장';if(cancel)cancel.classList.remove('d-none');form.scrollIntoView({behavior:'smooth',block:'center'});});});
-    if(cancel)cancel.addEventListener('click',reset);
-  }
-  bind('account-form','.js-account-edit','account-cancel','account-form-title','account-submit', [['display_alias','alias'],['my_org_unit_id','org'],['holder','holder'],['bank_name','bank'],['account_name','name'],['account_number','number'],['currency','currency'],['memo','memo']], '계좌 등록','계좌 수정');
-  bind('card-form','.js-card-edit','card-cancel','card-form-title','card-submit', [['display_alias','alias'],['my_org_unit_id','org'],['custodian','custodian'],['settlement_account_id','settlement'],['issuer','issuer'],['card_name','name'],['masked_number','number'],['memo','memo']], '법인카드 등록','법인카드 수정');
-})();
-</script>
+{% block scripts %}
+<script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}"></script>
+<script src="{% static 'geoflow_ops/js/finance-accounts.js' %}"></script>
 {% endblock %}
