@@ -69,6 +69,7 @@ urlpatterns = [
     path("finance/invoices/save/", finance_security_views.invoice_save, name="finance_invoice_save"),
     path("finance/payment-requests/save/", finance_security_views.payment_request_save, name="finance_payment_request_save"),
     path("finance/transactions/save/", finance_security_views.transaction_save, name="finance_transaction_save"),
+    path("finance/number/<str:kind>/<uuid:record_id>/", finance_security_views.finance_number, name="finance_number"),
     path("finance/accounts/save/", finance_security_views.account_save, name="finance_account_save"),
     path("finance/accounts/<uuid:record_id>/delete/", finance_security_views.account_delete, name="finance_account_delete"),
     path("finance/cards/save/", finance_security_views.card_save, name="finance_card_save"),

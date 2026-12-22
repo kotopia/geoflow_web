@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from .services import finance_card_numbers as numbers
 
 from django.contrib import messages
 from django.db import connections, transaction
@@ -36,7 +38,7 @@ def _valid_org(alias, org_id):
 
 def _org_units(alias):
     with connections[alias].cursor() as cur:
-        cur.execute("SELECT id::text,name,COALESCE(type,''),COALESCE(biz_no,'') FROM ops.my_org_units ORDER BY name")
+        cur.execute("SELECT id::text,COALESCE(NULLIF(trim(label),''),name),COALESCE(type,''),COALESCE(biz_no,'') FROM ops.my_org_units ORDER BY name")
         return [{"id": r[0], "name": r[1], "type": r[2], "biz_no": r[3]} for r in cur.fetchall()]
 
 
@@ -48,7 +50,7 @@ def settings_page(request):
         cur.execute(
             """
             SELECT a.id::text,a.bank_name,a.account_name,COALESCE(a.account_number,''),a.currency,a.active,
-                   a.my_org_unit_id::text,COALESCE(o.name,''),COALESCE(a.memo,''),a.holder,a.attachment_id,to_jsonb(a)->>'display_alias'
+                   a.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),COALESCE(a.memo,''),a.holder,a.attachment_id,to_jsonb(a)->>'display_alias'
               FROM fin.accounts a
               LEFT JOIN ops.my_org_units o ON o.id=a.my_org_unit_id
              WHERE a.is_deleted=false
@@ -58,14 +60,14 @@ def settings_page(request):
             [selected_org, selected_org],
         )
         accounts = [
-            {"id": r[0], "bank_name": r[1], "account_name": r[2], "account_number": r[3], "currency": r[4],
+            {"id": r[0], "bank_name": r[1], "account_name": r[2], "account_number": numbers.masked(r[3]), "currency": r[4],
              "active": bool(r[5]), "org_unit_id": r[6] or "", "org_unit_name": r[7], "memo": r[8], "holder":r[9], "attachment":r[10], "display_alias":r[11] or ""}
             for r in cur.fetchall()
         ]
         cur.execute(
             """
-            SELECT c.id::text,c.my_org_unit_id::text,COALESCE(o.name,''),c.issuer,c.card_name,
-                   COALESCE(c.masked_number,''),c.active,COALESCE(c.memo,''),c.custodian,c.settlement_account_id,c.attachment_id,to_jsonb(c)->>'display_alias'
+            SELECT c.id::text,c.my_org_unit_id::text,COALESCE(NULLIF(trim(o.label),''),o.name,''),c.issuer,c.card_name,
+                   COALESCE(c.masked_number,''),c.active,COALESCE(c.memo,''),c.custodian,c.settlement_account_id,c.attachment_id,c.display_alias,c.number_ciphertext IS NOT NULL
               FROM fin.cards c
               LEFT JOIN ops.my_org_units o ON o.id=c.my_org_unit_id
              WHERE c.is_deleted=false
@@ -76,15 +78,27 @@ def settings_page(request):
         )
         cards = [
             {"id": r[0], "org_unit_id": r[1], "org_unit_name": r[2], "issuer": r[3], "card_name": r[4],
-             "masked_number": r[5], "active": bool(r[6]), "memo": r[7], "custodian":r[8],"settlement_account":r[9],"attachment":r[10], "display_alias":r[11] or ""}
+             "masked_number": numbers.masked(r[5]), "active": bool(r[6]), "memo": r[7], "custodian":r[8],"settlement_account":str(r[9] or ""),"has_number":r[12],"attachment":r[10], "display_alias":r[11] or ""}
             for r in cur.fetchall()
         ]
+    account_names = {a["id"]: a["display_alias"] or a["account_name"] for a in accounts}
+    for account in accounts:
+        account.update(kind="account", name=account["account_name"], bank=account["bank_name"],
+                       owner=account["holder"], number=account["account_number"])
+    for card in cards:
+        account_id = card["settlement_account"]
+        card.update(kind="card", name=card["card_name"], bank=card["issuer"],
+                    owner=card["custodian"], number=card["masked_number"],
+                    settlement_label=account_names.get(account_id, "연결 확인 필요" if account_id else "미지정"))
+    items = accounts + cards
+    for item in items:
+        item["label"] = item["display_alias"] or item["name"]
+    items.sort(key=lambda item: (not item["active"], item["org_unit_name"], item["label"]))
     return render(request, "geoflow_ops/finance/finance_accounts_cards.html", {
-        "org_units": org_units,
-        "finance_selected_org": selected_org,
-        "accounts": accounts,
-        "cards": cards,
-        "can_write": can_edit_finance(request),
+        "org_units": org_units, "finance_selected_org": selected_org,
+        "items": items, "can_write": can_edit_finance(request),
+        "can_reveal_card": gf_has_role(request, "tenant_admin") and bool(numbers.key_id()),
+        "card_key": bool(numbers.key_id()),
     })
 
 
@@ -155,40 +169,67 @@ def account_save(request):
     with transaction.atomic(using=alias):
         with connections[alias].cursor() as cur:
             if record_id:
-                cur.execute("""UPDATE fin.accounts SET my_org_unit_id=%s,bank_name=%s,account_name=%s,display_alias=%s,account_number=%s,holder=%s,currency=%s,memo=%s,active=true,updated_at=now() WHERE id=%s AND is_deleted=false""",
-                            [str(org_id), bank_name, account_name, request.POST.get("display_alias", "").strip() or None, account_number, request.POST.get("holder"), currency, memo, str(record_id)])
+                cur.execute("SELECT my_org_unit_id FROM fin.accounts WHERE id=%s AND NOT is_deleted FOR UPDATE", [record_id])
+                old = cur.fetchone()
+                if not old:
+                    return HttpResponseBadRequest("수정할 계좌를 찾을 수 없습니다.")
+                if str(old[0]) != str(org_id):
+                    cur.execute("""SELECT 1 FROM fin.cards WHERE settlement_account_id=%s
+                                   UNION ALL SELECT 1 FROM fin.transactions WHERE account_id=%s LIMIT 1""",
+                                [record_id, record_id])
+                    if cur.fetchone():
+                        return HttpResponseBadRequest("연결된 카드 또는 거래가 있는 계좌의 귀속회사는 변경할 수 없습니다.")
+                cur.execute("""UPDATE fin.accounts SET my_org_unit_id=%s,bank_name=%s,account_name=%s,display_alias=%s,account_number=COALESCE(%s,account_number),holder=%s,currency=%s,memo=%s,active=%s,updated_at=now() WHERE id=%s AND is_deleted=false""",
+                            [str(org_id), bank_name, account_name, request.POST.get("display_alias", "").strip() or None, account_number, request.POST.get("holder"), currency, memo, request.POST.get("active","1") == "1", str(record_id)])
                 if not cur.rowcount: return HttpResponseBadRequest("수정할 계좌를 찾을 수 없습니다.")
                 messages.success(request, "계좌를 수정했습니다.")
             else:
-                cur.execute("INSERT INTO fin.accounts(my_org_unit_id,bank_name,account_name,display_alias,account_number,holder,currency,memo) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",
-                            [str(org_id), bank_name, account_name, request.POST.get("display_alias", "").strip() or None, account_number, request.POST.get("holder"), currency, memo])
+                cur.execute("INSERT INTO fin.accounts(my_org_unit_id,bank_name,account_name,display_alias,account_number,holder,currency,memo,active) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                            [str(org_id), bank_name, account_name, request.POST.get("display_alias", "").strip() or None, account_number, request.POST.get("holder"), currency, memo, request.POST.get("active","1") == "1"])
                 messages.success(request, "계좌를 등록했습니다.")
     return redirect("tenant:finance_settings")
 
 
 def card_save(request):
     alias = require_tenant_context(request)
-    record_id = _uuid(request.POST.get("record_id")); org_id = _uuid(request.POST.get("my_org_unit_id"))
-    issuer = str(request.POST.get("issuer") or "").strip(); card_name = str(request.POST.get("card_name") or "").strip()
-    masked_number = str(request.POST.get("masked_number") or "").strip() or None; memo = str(request.POST.get("memo") or "").strip() or None
-    if not _valid_org(alias, org_id) or not issuer or not card_name:
+    post = request.POST
+    editing = bool(post.get("record_id"))
+    record_id = _uuid(post.get("record_id")) if editing else uuid4()
+    org_id = _uuid(post.get("my_org_unit_id"))
+    issuer = post.get("issuer", "").strip()
+    name = post.get("card_name", "").strip()
+    if not record_id or not _valid_org(alias, org_id) or not issuer or not name:
         return HttpResponseBadRequest("귀속회사, 카드사, 카드명을 확인하세요.")
-    with transaction.atomic(using=alias):
-        with connections[alias].cursor() as cur:
-            settlement = request.POST.get("settlement_account_id") or None
-            if settlement:
-                cur.execute("SELECT id FROM fin.accounts WHERE id=%s AND my_org_unit_id=%s AND NOT is_deleted FOR SHARE", [_uuid(settlement),org_id])
-                if not cur.fetchone():
-                    return HttpResponseBadRequest("같은 귀속회사의 결제계좌를 선택하세요.")
-            if record_id:
-                cur.execute("UPDATE fin.cards SET my_org_unit_id=%s,issuer=%s,card_name=%s,display_alias=%s,masked_number=%s,custodian=%s,settlement_account_id=%s,memo=%s,active=true,updated_at=now() WHERE id=%s AND is_deleted=false",
-                            [str(org_id), issuer, card_name, request.POST.get("display_alias", "").strip() or None, masked_number, request.POST.get("custodian"), settlement, memo, str(record_id)])
-                if not cur.rowcount: return HttpResponseBadRequest("수정할 카드를 찾을 수 없습니다.")
-                messages.success(request, "카드를 수정했습니다.")
-            else:
-                cur.execute("INSERT INTO fin.cards(my_org_unit_id,issuer,card_name,display_alias,masked_number,custodian,settlement_account_id,memo) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",
-                            [str(org_id), issuer, card_name, request.POST.get("display_alias", "").strip() or None, masked_number, request.POST.get("custodian"), settlement, memo])
-                messages.success(request, "카드를 등록했습니다.")
+    try:
+        label, ciphertext = numbers.encode_number(alias, record_id, post.get("card_number", ""))
+    except ValueError:
+        return HttpResponseBadRequest("카드번호 전체 또는 끝 4자리를 확인하세요.")
+    except numbers.CardKeyUnavailable:
+        return HttpResponseBadRequest("암호화 키를 사용할 수 없습니다. 전체 번호를 저장하지 못했습니다.")
+    settlement = post.get("settlement_account_id") or None
+    with transaction.atomic(using=alias), connections[alias].cursor() as cur:
+        if settlement:
+            cur.execute("""SELECT id FROM fin.accounts WHERE id=%s AND my_org_unit_id=%s
+                           AND NOT is_deleted FOR SHARE""", [_uuid(settlement), org_id])
+            if not cur.fetchone():
+                return HttpResponseBadRequest("같은 귀속회사의 결제계좌를 선택하세요.")
+        values = [org_id, issuer, name, post.get("display_alias", "").strip() or None,
+                  post.get("custodian"), settlement, post.get("memo"), post.get("active", "1") == "1"]
+        if editing:
+            cur.execute("""UPDATE fin.cards SET my_org_unit_id=%s,issuer=%s,card_name=%s,display_alias=%s,
+                           custodian=%s,settlement_account_id=%s,memo=%s,active=%s,
+                           masked_number=COALESCE(%s,masked_number),
+                           number_ciphertext=CASE WHEN %s THEN %s ELSE number_ciphertext END,updated_at=now()
+                           WHERE id=%s AND NOT is_deleted""",
+                        [*values, label, label is not None, ciphertext, record_id])
+            if not cur.rowcount:
+                return HttpResponseBadRequest("수정할 카드를 찾을 수 없습니다.")
+        else:
+            cur.execute("""INSERT INTO fin.cards(my_org_unit_id,issuer,card_name,display_alias,
+                           custodian,settlement_account_id,memo,active,masked_number,number_ciphertext,id)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        [*values, label, ciphertext, record_id])
+    messages.success(request, "카드를 저장했습니다.")
     return redirect("tenant:finance_settings")
 
 

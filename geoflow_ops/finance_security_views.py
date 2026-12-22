@@ -2,11 +2,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import connections
 from django.http import HttpResponseBadRequest, JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from control.gf_authz.permissions import gf_has_role
 
+from .services import finance_card_numbers as numbers
 from .services.finance_contracts import BILLING_PARTNER_SQL
 from .finance_settlement import save_record
 from . import views_finance
@@ -276,6 +279,33 @@ def transaction_save(request):
 
 @login_required
 @require_POST
+@never_cache
+@sensitive_variables()
+def finance_number(request, kind, record_id):
+    alias = _require_write(request)
+    if kind == "card":
+        if not gf_has_role(request, "tenant_admin"):
+            raise PermissionDenied
+        sql = "SELECT number_ciphertext FROM fin.cards WHERE id=%s AND NOT is_deleted"
+    elif kind == "account":
+        sql = "SELECT account_number FROM fin.accounts WHERE id=%s AND NOT is_deleted"
+    else:
+        return HttpResponseBadRequest()
+    with connections[alias].cursor() as cur:
+        cur.execute(sql, [record_id])
+        row = cur.fetchone()
+    if not row or not row[0]:
+        return JsonResponse({"error": "저장된 번호가 없습니다."}, status=404)
+    try:
+        value = numbers.reveal_number(alias, record_id, row[0]) if kind == "card" else row[0]
+    except numbers.CardKeyUnavailable:
+        return JsonResponse({"error": "전체 번호를 조회할 수 없습니다."}, status=503)
+    return JsonResponse({"number": value})
+
+
+@login_required
+@require_POST
+@sensitive_post_parameters()
 def account_save(request):
     _require_write(request)
     return finance_pages_v3.account_save(request)
@@ -283,6 +313,7 @@ def account_save(request):
 
 @login_required
 @require_POST
+@sensitive_post_parameters()
 def card_save(request):
     _require_write(request)
     return finance_pages_v3.card_save(request)
