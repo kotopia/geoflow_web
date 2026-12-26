@@ -454,6 +454,12 @@ def reconcile(request, kind, record_id):
                 [(record_id, pk, value) for pk, value in amounts.items()],
             )
             return redirect("tenant:finance_reconcile", kind=kind, record_id=record_id)
+        settlement_contracts = []
+        if popup:
+            from .finance_contract_settlement import source_contracts
+            from .services.entity_access import authorize_scope_read
+            settlement_contracts = [k for k in source_contracts(cur, kind, record_id)
+                                    if authorize_scope_read(request, alias, "contract", k["id"])]
     summary = popup_summary(source, options)
     matched = sum(r["assigned"] for r in direct)
     summary["candidate_count"] += sum(1 for r in direct if r["recommended"] and not r["assigned"])
@@ -467,6 +473,7 @@ def reconcile(request, kind, record_id):
         "geoflow_ops/finance/_source_popup.html" if popup else "geoflow_ops/finance/reconcile.html",
         {
             "source": source,
+            "settlement_contracts": settlement_contracts,
             "editor": editor_values(kind, source) if popup and can_edit_finance(request) else None,
             "kind": kind,
             "target": target,

@@ -18,6 +18,7 @@ TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
+GROUPS = ("webgisapp", "0078_contract_settlement")
 CARD_NUMBER = ("webgisapp", "0076_finance_card_number")
 ACCOUNT_ALIASES = ("webgisapp", "0074_finance_account_card_alias")
 INVOICE_SOURCE = ("webgisapp", "0072_invoice_source_fields")
@@ -143,6 +144,12 @@ def verify_direct(connection):
     verify_ledger(connection)
 
 
+def verify_groups(connection):
+    with connection.cursor() as cur:
+        cur.execute("SELECT id, revision FROM fin.settlement_groups LIMIT 0")
+        cur.execute("SELECT group_id FROM fin.settlement_members LIMIT 0")
+
+
 def verify_card_number(connection):
     with connection.cursor() as cur:
         cur.execute("SELECT number_ciphertext FROM fin.cards LIMIT 0")
@@ -184,6 +191,8 @@ class Command(BaseCommand):
                                 self.activate(tenants, ACCOUNT_ALIASES, verify_account_aliases, options)
         if all(ACCOUNT_ALIASES in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
             self.activate(tenants, CARD_NUMBER, verify_card_number, options)
+        if all(CARD_NUMBER in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+            self.activate(tenants, GROUPS, verify_groups, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

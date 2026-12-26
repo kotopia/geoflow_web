@@ -1,0 +1,9 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'geoflow_ops/css/contract-settlement.css' %}">
+<dialog id="contract-settlement" aria-labelledby="cs-heading">
+  <div class="modal-header"><h5 id="cs-heading" class="modal-title">계약 정산</h5><button type="button" class="btn-close" aria-label="닫기" data-cs-close></button></div>
+  <div class="modal-body" data-cs-body></div>
+  <div class="modal-footer justify-content-between"><button class="btn btn-outline-secondary" data-cs-close>‹ 원래 내역</button>
+  <button class="btn btn-primary" data-cs-review>연결 검토</button></div>
+</dialog>
+<script src="{% static 'geoflow_ops/js/contract-settlement.js' %}" defer></script>

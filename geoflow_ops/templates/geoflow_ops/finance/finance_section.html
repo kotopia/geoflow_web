@@ -3,6 +3,7 @@
 {% block theme_settings %}{% if not period %}{{ block.super }}{% endif %}{% endblock %}
 {% block title %}Finance | GeoFlow{% endblock %}
 {% block content %}
+{% include "geoflow_ops/finance/_settlement_dialog.html" %}
 {% include "geoflow_ops/finance/_nav.html"  %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
@@ -36,7 +37,7 @@
 <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
 <thead><tr><th>청구일</th><th>사업명</th><th>청구처</th><th class="text-end">청구액</th><th class="text-end">수금액</th><th class="text-end">미수금</th><th>귀속회사</th><th>상태</th></tr></thead><tbody>
 {% for r in claims %}<tr tabindex="0" data-fin-row>
-<td>{{ r.date|date:"Y-m-d" }}</td><td><a href="{% url 'tenant:finance_claim_detail' r.id %}">{{ r.contract|default:r.title }}</a>
+<td>{{ r.date|date:"Y-m-d" }}</td><td><a href="{% url 'tenant:finance_claim_detail' r.id %}">{{ r.contract|default:r.title }}</a>{% if r.contract_id %}<button type="button" class="btn btn-link btn-sm py-0" data-cs="{% url 'tenant:contract_settlement' r.contract_id %}?side=claim&amp;focus={{ r.id }}">계약 정산 ›</button>{% endif %}
 <div class="text-muted small"><span data-ref-field="finance.claim_type">{{ r.claim_type }}</span>{% if r.installment and r.claim_type == progress_code %} {{ r.installment }}차{% endif %}</div></td>
 <td>{{ r.partner|default:"—" }}</td><td class="text-end">{{ r.total|intcomma }}</td><td class="text-end">{{ r.received|intcomma }}</td><td class="text-end">{{ r.balance|intcomma }}</td><td>{{ r.org_unit|default:"—" }}</td>
 <td>{% include "geoflow_ops/finance/claim_buttons.html" with id=r.id bill=r.bill statement=r.statement invoices=r.invoice_ids %}</td>
@@ -74,7 +75,7 @@
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>요청일</th><th>귀속회사</th><th>지급명</th><th>수취 서류</th><th>지급처</th><th>계약</th><th class="text-end">지급예정</th><th class="text-end">지급완료</th><th class="text-end">미지급</th><th>상태</th><th></th></tr></thead><tbody>{% for r in payments %}<tr tabindex="0" data-fin-row><td>{{ r.date|date:'Y-m-d' }}</td><td>{{ r.org_unit|default:'-' }}</td><td>{{ r.title }}</td><td>
 {% include "geoflow_ops/finance/record_file.html" with kind="payment_bill" attachment=r.bill_attachment id=r.id label="청구서" %}
 {% include "geoflow_ops/finance/record_file.html" with kind="payment_statement" attachment=r.statement_attachment id=r.id label="거래명세서" %}
-{% for id in r.issued_invoices %}<a href="{% url 'tenant:finance_invoices' %}?id={{ id }}">계산서 · 수취 확인</a>{% empty %}계산서 · 미확인{% endfor %}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}</td><td class="text-end">{{ r.amount|intcomma }}</td><td class="text-end">{{ r.paid|intcomma }}</td><td class="text-end">{{ r.balance|intcomma }}</td><td data-ref-field="finance.payment_status">{{ r.status|default:'-' }}</td><td class="text-end">{% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="payment" data-target="#paymentModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-due-date="{{ r.due_date|date:'Y-m-d' }}" data-title-value="{{ r.title|escape }}" data-contract-id="{{ r.contract_id }}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-amount="{{ r.amount }}" data-category="{{ r.category }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}">수정</button>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 지급 건이 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
+{% for id in r.issued_invoices %}<a href="{% url 'tenant:finance_invoices' %}?id={{ id }}">계산서 · 수취 확인</a>{% empty %}계산서 · 미확인{% endfor %}</td><td>{{ r.partner|default:'-' }}</td><td>{{ r.contract|default:'-' }}{% if r.contract_id %}<button type="button" class="btn btn-link btn-sm py-0" data-cs="{% url 'tenant:contract_settlement' r.contract_id %}?side=payment&amp;focus={{ r.id }}">계약 정산 ›</button>{% endif %}</td><td class="text-end">{{ r.amount|intcomma }}</td><td class="text-end">{{ r.paid|intcomma }}</td><td class="text-end">{{ r.balance|intcomma }}</td><td data-ref-field="finance.payment_status">{{ r.status|default:'-' }}</td><td class="text-end">{% if can_write %}<button class="btn btn-sm btn-outline-secondary" data-fin-edit data-kind="payment" data-target="#paymentModal" data-id="{{ r.id }}" data-date="{{ r.date|date:'Y-m-d' }}" data-due-date="{{ r.due_date|date:'Y-m-d' }}" data-title-value="{{ r.title|escape }}" data-contract-id="{{ r.contract_id }}" data-partner-id="{{ r.partner_id }}" data-org-unit-id="{{ r.org_unit_id }}" data-amount="{{ r.amount }}" data-category="{{ r.category }}" data-status="{{ r.status }}" data-memo="{{ r.memo|escape }}">수정</button>{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted py-4">등록된 지급 건이 없습니다.</td></tr>{% endfor %}</tbody></table></div></div>
 {% endif %}
 
 {% if finance_section == 'ledger' %}{% include 'geoflow_ops/finance/_ledger.html' %}
@@ -106,4 +107,4 @@
 <script src="{% static 'geoflow_ops/js/finance-overview.js' %}" defer></script>
 {{ refs|json_script:"finance-ref-data" }}
 {% endblock %}
-{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=compact-import"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}?v=detail-actions"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script><script src="{% static 'geoflow_ops/js/finance-section-v2.js' %}?v=compact-import"></script>{% if period %}<script src="{% static 'geoflow_ops/js/finance-sources.js' %}?v=contract-settlement"></script>{% endif %}{% endblock %}

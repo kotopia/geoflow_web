@@ -150,6 +150,7 @@
       const form = fragment.content.querySelector('#allocation-form');
       if (!form) throw Error();
       panel.replaceChildren(fragment.content);
+      panel.dispatchEvent(new CustomEvent('cs-summary',{bubbles:true}));
       const source = row?.querySelector('[data-source-actions]');
       const edit = source?.querySelector('[data-fin-edit]');
       const remove = source?.querySelector('.btn-outline-danger');
@@ -350,6 +351,11 @@
       } catch { alert('저장 결과를 확인하지 못했습니다. 새로고침 후 확인하세요.'); }
       finally { delete form.dataset.saving; }
     });
+  }
+  const open = new URL(location.href).searchParams.get('settle_source');
+  if (open && /^[a-f0-9-]{36}$/.test(open)) {
+    const path = filters.dataset.csRoute.replace('00000000-0000-0000-0000-000000000000',open);
+    reconcile(null,new URL(path, location.origin).href,false);
   }
   for (const row of document.querySelectorAll('[data-source-row]')) {
     row.onclick = event => {

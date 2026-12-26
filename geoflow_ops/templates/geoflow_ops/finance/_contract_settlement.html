@@ -1,0 +1,67 @@
+{% load humanize %}
+{% url 'tenant:contract_settlement' c.id as base %}
+{% if mini %}
+<div class="d-flex justify-content-between align-items-center flex-wrap">
+<strong>{{ c.code }} · {% if group %}{{ group.name }}{% elif sales %}계약 전체{% else %}지급 전체{% endif %}</strong>
+<button type="button" class="btn btn-link btn-sm" data-cs="{{ base }}?side={{ side }}&focus={{ focus }}">계약 정산 보기 ›</button></div>
+<div class="row g-2 small">
+<div class="col">{% if sales or group %}계약금액<b class="d-block">{{ report.limit|default_if_none:"—"|intcomma }}원</b>{% else %}지급 요청<b class="d-block">{{ report.billed|intcomma }}원</b>{% endif %}</div>
+<div class="col">{% if sales %}입금{% else %}출금{% endif %} {{ report.banks }}건<b class="d-block">{{ report.received|intcomma }}원</b></div>
+<div class="col">{% if sales %}더 받을 금액{% elif group %}남은 지급액{% else %}미지급금{% endif %}<b class="d-block">{% if report.remaining != None %}{{ report.remaining|intcomma }}{% else %}{{ report.unpaid|intcomma }}{% endif %}원</b></div>
+</div><small class="text-muted">{% if sales %}청구{% else %}지급 요청{% endif %} {{ report.bills }}건 · 계산서 {{ report.invoices }}건 · 연결 검토 {{ report.review|length }}건</small>
+{% else %}
+<div data-report>
+<div class="d-flex gap-2 align-items-center flex-wrap"><span class="badge bg-primary">{{ c.code }}</span><strong class="h4 mb-0">{{ c.name }}</strong>
+<a class="ms-auto" href="{% url 'tenant:contract_finance' c.id %}">계약 파이낸스 ›</a></div>
+<nav class="nav nav-tabs my-3">
+<button class="nav-link {% if sales %}active{% endif %}" data-cs="{{ base }}?side=claim&focus={{ focus }}">매출 정산</button>
+<button class="nav-link {% if not sales %}active{% endif %}" data-cs="{{ base }}?side=payment&focus={{ focus }}">외주·지급 정산</button>
+<button class="nav-link" data-cs-review>연결 검토 {{ report.review|length }}</button></nav>
+<div class="d-flex gap-2 flex-wrap mb-3">
+{% if groups %}<select aria-label="정산 범위" class="form-select form-select-sm w-auto mw-100" data-cs-scope>
+<option value="{{ base }}?side={{ side }}&group=&focus={{ focus }}">전체 기간 · {% if sales %}총괄계약{% else %}모든 지급{% endif %}</option>
+{% for g in groups %}<option value="{{ base }}?side={{ side }}&group={{ g.id }}&focus={{ focus }}" {% if group.id == g.id %}selected{% endif %}>{{ g.period|stringformat:"d" }} · {{ g.name }} {{ g.partner|default:"" }}</option>{% endfor %}</select>{% endif %}
+{% if editable %}{% if group %}<button data-open-form class="btn btn-sm btn-outline-primary">수정 · 내역 지정</button>{% else %}<button data-open-form class="btn btn-sm btn-outline-primary">＋ {% if sales %}차수{% else %}외주계약{% endif %} 등록</button>{% endif %}{% endif %}
+</div>
+{% if editable %}
+<form data-group-form hidden class="border rounded p-3 mb-3">{% csrf_token %}
+<input type="hidden" name="group" value="{{ group.id }}"><input type="hidden" name="revision" value="{{ group.revision|stringformat:'d' }}">
+<div class="row g-2">
+<label class="col-sm-4">{% if sales %}차수명{% else %}외주 계약명{% endif %}<input required class="form-control" name="name" maxlength="150" value="{{ group.name }}"></label>
+<label class="col-sm-3">기준 연도<input required class="form-control" type="number" name="period" min="1900" max="9999" value="{% if group %}{{ group.period|stringformat:'d' }}{% else %}{% now 'Y' %}{% endif %}"></label>
+<label class="col-sm-5">계약금액 (부가세 포함)<input required class="form-control" type="number" name="amount" min="1" value="{{ group.amount|stringformat:'d' }}"></label>
+{% if not sales %}<label class="col-12">외주 거래처<select name="partner" required class="form-select"><option value="">선택</option>{% for p in partners %}<option value="{{ p.id }}" {% if p.id == group.partner_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>{% endif %}
+</div>
+<p class="small my-2">포함할 내역을 선택하세요. 청구·지급에 배분된 계산서와 입출금은 자동으로 따라옵니다. 미배분 잔액은 따로 지정할 수 있습니다.</p>
+<div class="cs-choices">{% for e in choices %}<label class="d-flex gap-2 border-bottom py-2" data-party="{{ e.partner_id|default:'' }}"><input type="checkbox" name="member" value="{{ e.kind }}:{{ e.id }}" {% if e.gid %}checked{% endif %}>{{ e.day|date:"Y-m-d" }} · {% if e.kind == 'invoice' %}계산서{% elif e.kind == 'transaction' %}통장{% elif sales %}청구{% else %}지급{% endif %} · {{ e.partner|default:"" }} {{ e.title }} <b class="ms-auto">{{ e.amount|intcomma }}원</b></label>{% empty %}지정할 내역이 없습니다.{% endfor %}</div>
+<div class="d-flex gap-2 mt-3">{% if group %}<button name="action" value="remove" formnovalidate class="btn btn-outline-danger btn-sm">그룹 삭제</button>{% endif %}<button type="button" class="btn btn-light ms-auto" data-open-form>취소</button><button class="btn btn-primary">저장</button></div>
+<div class="text-danger" role="alert"></div>
+</form>{% endif %}
+<div class="cs-stats">
+{% if sales or group %}<div>계약금액<b>{{ report.limit|default_if_none:"—"|intcomma }}원</b></div>{% else %}<div>계산서 수취 {{ report.invoices }}건<b>{{ report.invoiced|intcomma }}원</b></div>{% endif %}
+<div>{% if sales %}청구{% else %}지급 요청{% endif %} {{ report.bills }}건<b>{{ report.billed|intcomma }}원</b></div>
+<div>{% if sales %}입금{% else %}출금{% endif %} {{ report.banks }}건<b>{{ report.received|intcomma }}원</b></div>
+<div>{% if sales %}청구 미수금{% else %}미지급금{% endif %}<b class="cs-warn">{{ report.unpaid|intcomma }}원</b></div></div>
+{% if report.limit %}<div class="progress mt-3 mb-2" style="height:8px"><div class="progress-bar" style="width:{{ report.ratio|stringformat:'g' }}%"></div><div class="progress-bar bg-warning" style="width:{{ report.bar|stringformat:'g' }}%"></div></div>
+<div class="d-flex flex-wrap gap-3 small"><b class="text-primary">{% if sales %}수금{% else %}지급{% endif %} {{ report.ratio }}%</b><span>{% if sales %}미청구{% else %}미요청{% endif %} {{ report.unbilled|intcomma }}원</span><b class="ms-auto">{% if sales %}더 받을 금액{% else %}남은 지급액{% endif %} {{ report.remaining|intcomma }}원</b></div>{% endif %}
+{% if report.unassigned %}<p class="small cs-warn mt-2">미배분 {{ report.unassigned|intcomma }}원은 통장 합계에 포함되며 청구·요청 잔액에서는 차감되지 않습니다.</p>{% endif %}
+{% if groups and not group %}
+<h5 class="mt-4">{% if sales %}차수별 현황{% else %}외주계약별 현황{% endif %}</h5>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>연도 · 계약</th><th>계약액</th><th>청구·요청</th><th>계산서</th><th>입출금</th><th>미수·미지급</th><th>미청구·미요청</th></tr></thead><tbody>
+{% for g in groups %}<tr {% if g.focused %}class="table-primary"{% endif %}><td><button class="btn btn-link p-0" data-cs="{{ base }}?side={{ side }}&group={{ g.id }}&focus={{ focus }}">{{ g.period|stringformat:"d" }} · {{ g.name }} {{ g.partner|default:"" }} ›</button></td><td>{{ g.amount|intcomma }}</td><td>{{ g.summary.billed|intcomma }}</td><td>{{ g.summary.invoices }}건 · {{ g.summary.invoiced|intcomma }}</td><td>{{ g.summary.banks }}건 · {{ g.summary.received|intcomma }}</td><td>{{ g.summary.unpaid|intcomma }}</td><td>{{ g.summary.unbilled|intcomma }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+<div class="d-flex justify-content-between mt-4"><h5>회차별 정산</h5><small>계산서 {{ report.invoices }}건 · {{ report.invoiced|intcomma }}원　부가세 포함</small></div>
+<div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>일자 · 회차</th><th>{% if sales %}청구{% else %}지급 요청{% endif %}</th><th>계산서</th><th>{% if sales %}입금{% else %}출금{% endif %}</th><th>잔액</th><th>상태</th></tr></thead><tbody>
+{% for l in report.lines %}<tr data-line {% if l.opened %}class="table-primary"{% endif %}><td><button class="btn btn-link p-0" aria-expanded="{{ l.opened|yesno:'true,false' }}">› {{ l.item.day|date:"Y.m.d" }} · {{ l.item.title }}</button></td><td>{{ l.item.amount|intcomma }}</td><td>{{ l.inv|intcomma }}</td><td class="{% if sales %}text-danger{% else %}text-primary{% endif %}">{{ l.item.banks|length }}건　{{ l.paid|intcomma }}</td><td>{{ l.rest|intcomma }}</td><td><span class="{% if l.status == '완료' %}text-success{% else %}cs-warn{% endif %}">{{ l.status }}</span></td></tr>
+<tr {% if not l.opened %}hidden{% endif %}><td colspan="6"><div class="row bg-light p-2">
+<div class="col"><a href="{{ l.item.url }}">{{ l.item.partner|default:l.item.title }} · 상세 ›</a></div>
+<div class="col">계산서 {{ l.item.invoices|length }}건{% for x in l.item.invoices %}{% include 'geoflow_ops/finance/_settlement_record.html' %}{% endfor %}</div>
+<div class="col">통장 {{ l.item.banks|length }}건{% for x in l.item.banks %}{% include 'geoflow_ops/finance/_settlement_record.html' %}{% endfor %}</div>
+</div></td></tr>
+{% empty %}<tr><td colspan="6">등록된 청구·지급 요청이 없습니다.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if report.extra %}<h5>청구·요청 미배분 내역</h5>{% for x in report.extra %}{% include 'geoflow_ops/finance/_settlement_record.html' %}{% endfor %}{% endif %}
+<details data-review class="mt-3 border-top pt-3"><summary class="fw-bold">연결 검토 {{ report.review|length }}건</summary>
+{% for r in report.review %}<div class="border-bottom py-2"><span class="cs-warn">{{ r.reason }}</span>{% if r.item %}　{% include 'geoflow_ops/finance/_settlement_record.html' with x=r.item %}{% endif %}</div>{% empty %}<p class="mt-2">현재 범위에 검토할 항목이 없습니다.</p>{% endfor %}</details>
+</div>
+{% endif %}
