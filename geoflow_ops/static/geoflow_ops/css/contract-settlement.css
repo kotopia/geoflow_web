@@ -1,0 +1,16 @@
+#contract-settlement{width:min(1080px,96vw);max-height:94dvh;border:0;padding:0;color:var(--bs-body-color,#495057);border-radius:.35rem;background:var(--bs-modal-bg,#fff)}
+#contract-settlement[open]{display:flex;flex-direction:column}
+#contract-settlement::backdrop{background:#17202b65}
+#contract-settlement .modal-body{overflow:auto;padding:1.3rem}
+#contract-settlement .modal-footer,#contract-settlement .modal-header{flex-shrink:0;padding:1rem 1.3rem}
+#contract-settlement .cs-stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #dee2e6;border-radius:.3rem}
+#contract-settlement .cs-stats div{padding:.9rem;border-right:1px solid #e5e8ec;color:#687585}
+#contract-settlement .cs-stats b{display:block;font-size:1.24rem;margin-top:.35rem;color:#273646;overflow-wrap:anywhere}
+#contract-settlement .cs-warn{color:#a65a00!important}
+#contract-settlement .cs-choices{max-height:14rem;overflow:auto}
+#contract-settlement [data-line],#contract-settlement summary{cursor:pointer}
+#contract-settlement .table :is(td,th){white-space:nowrap;padding:.7rem}
+#contract-settlement .table :is(td,th):not(:first-child){text-align:right}
+#contract-settlement [aria-expanded=true]{font-weight:bold}
+#contract-settlement [hidden]{display:none!important}
+@media(max-width:760px){#contract-settlement .cs-stats{grid-template-columns:repeat(2,1fr)}#contract-settlement .cs-stats b{font-size:1rem}}

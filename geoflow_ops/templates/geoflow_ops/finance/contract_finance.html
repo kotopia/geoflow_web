@@ -2,16 +2,17 @@
 {% load humanize static %}
 {% block title %}{{ c.name }} · 파이낸스 | GeoFlow{% endblock %}
 {% block content %}
+{% include "geoflow_ops/finance/_settlement_dialog.html" %}
 <link rel="stylesheet" href="{% static 'geoflow_ops/css/finance-overview.css' %}">
 <nav class="mb-2 small"><a href="{% url 'tenant:contract_list' %}">계약관리</a> / 계약 상세 / 파이낸스</nav>
 <div class="fin-head"><div class="d-flex gap-3 align-items-center"><a class="h3 mb-0" href="{% url 'tenant:contract_detail' c.id %}">계약 상세</a><span class="btn btn-primary btn-sm" aria-current="page">파이낸스</span></div>
-<a href="{% url 'tenant:contract_detail' c.id %}">계약 상세로 돌아가기</a></div>
+<button type="button" class="btn btn-primary btn-sm" data-cs="{% url 'tenant:contract_settlement' c.id %}">계약 정산</button></div>
 <h1 class="h4 mb-3">{{ c.name }} <small class="text-muted">{{ c.client|default:"" }}</small></h1>
 <div class="fin-kpis">
 <a href="?tab=claim">누적 청구액<strong>{{ c.billed|intcomma }}원</strong><small>계약금액 {{ c.amount|default_if_none:"—"|intcomma }}원</small></a>
-<a href="?tab=claim">누적 수금액<strong class="text-primary">{{ c.received|intcomma }}원</strong><small>청구 대비 {% if c.billed %}{{ c.rate }}%{% else %}—{% endif %}</small></a>
+<a href="?tab=claim">청구 배분 수금액<strong class="text-primary">{{ c.received|intcomma }}원</strong><small>청구 대비 {% if c.billed %}{{ c.rate }}%{% else %}—{% endif %}</small></a>
 <a href="?tab=claim">미수금<strong class="text-danger">{{ c.remaining|intcomma }}원</strong><small>미청구 {{ c.unbilled|default_if_none:"—"|intcomma }}원</small></a>
-<a href="?tab=payment">미지급금<strong>{{ c.payable|intcomma }}원</strong><small>누적 지급 {{ c.paid|intcomma }}원</small></a>
+<a href="?tab=payment">미지급금<strong>{{ c.payable|intcomma }}원</strong><small>요청 배분 지급 {{ c.paid|intcomma }}원</small></a>
 </div>
 <nav class="fin-nav" aria-label="계약별 파이낸스">
 <a href="?tab=claim" {% if tab == 'claim' %}aria-current="page"{% endif %}>청구·수금</a>

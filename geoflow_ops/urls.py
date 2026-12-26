@@ -8,8 +8,10 @@ from .views_home_security import tenant_home
 app_name = "tenant"
 
 from . import finance_settlement, finance_ledger_tools, finance_overview
+from .finance_contract_settlement import contract_settlement
 
 urlpatterns = [
+    path("contracts/<uuid:contract_id>/settlement/", contract_settlement, name="contract_settlement"),
     path("finance/overview/", finance_overview.overview, name="finance_overview"),
     path("contracts/<uuid:contract_id>/finance/", finance_overview.contract_finance, name="contract_finance"),
     path("finance/ledger/<uuid:record_id>/memo/", finance_security_views.transaction_memo, name="finance_transaction_memo"),
