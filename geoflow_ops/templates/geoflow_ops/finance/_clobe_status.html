@@ -1,0 +1,22 @@
+<div id="clobe-status" aria-live="polite">
+{% if editable %}
+<div class="border rounded p-3 mb-3">
+<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+<div><strong>클로브 서버 연결</strong>
+<small class="d-block text-muted">{{ setup|default:"새 프로세스에서 두 번 인증하고, 대조 가능한 거래가 있으면 최근 한 건을 확인합니다." }}</small></div>
+{% if not setup %}
+<form id="clobe-diagnose" method="post" action="{% url 'tenant:finance_clobe_diagnose' %}">{% csrf_token %}
+<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="action" value="diagnose">
+<button class="btn btn-outline-primary btn-sm">연결 점검 · 계정 불러오기</button></form>
+{% endif %}</div>
+{% if report %}
+<div class="mt-2">회사 확인 {{ report.verified }}/2회 · {% if report.count %}기본 계정 {{ report.count }}개 · 하위 계정 {{ report.children }}개{% else %}계정 목록 미확인{% endif %} · {% if report.account %}거래 1건 일치{% else %}거래 대조 미확인{% endif %}</div>
+{% if report.phase %}<div class="text-danger">{{ report.phase }} 단계에서 멈췄습니다.</div>{% endif %}
+{% if report.groups %}<details class="mt-2"><summary>클로브 기본 계정 보기</summary>
+{% for group,labels in groups.items %}<div class="py-1"><strong>{{ group }}</strong> · {{ labels|join:", " }}</div>{% endfor %}</details>{% endif %}
+{% endif %}
+<small class="d-block text-muted mt-2">{% if report.groups %}이번 조회의 기본 계정을 선택 목록에 적용했습니다.{% else %}기본 예시 목록을 사용 중입니다.{% endif %} 자동 전송은 꺼져 있습니다.</small>
+</div>
+{% endif %}
+<datalist id="labels">{% for group,labels in groups.items %}{% for label in labels %}<option value="{{ label }}">{{ group }}</option>{% endfor %}{% endfor %}</datalist>
+</div>

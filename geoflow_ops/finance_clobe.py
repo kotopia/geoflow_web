@@ -543,6 +543,9 @@ def clobe_finance(request):
     if not org:
         return render(request, template, ctx)
     biz = clobe.digits(company["biz_no"])
+    config = clobe_mcp.binding(alias, org)
+    if ctx["editable"]:
+        ctx["setup"] = clobe_mcp.readiness(config)
     types = codes(alias)
     categories = [c for c in category_rules(alias) if c["active"]]
     with connections[alias].cursor() as cur:
@@ -609,7 +612,9 @@ def clobe_finance(request):
                 ]
             if request.GET.get("download") == "1":
                 return workbook(records, categories, company["name"])
-            ctx["mcp_enabled"] = bool(clobe_mcp.binding(alias, org)) and ctx["editable"]
+            ctx["mcp_enabled"] = bool(
+                config and config["accounts"] and ctx["editable"] and not ctx["setup"]
+            )
             check = request.session.pop("clobe_check", [])
             if check[:2] == [alias, org]:
                 ctx.update(checked_id=check[2], notice=check[3])
@@ -627,6 +632,34 @@ def clobe_finance(request):
             else "입력값을 확인하세요."
         )
     return render(request, template, ctx)
+
+
+def check_sample(alias, org, config, biz, types):
+    """Latest previously imported Clobe row from this company and a configured account."""
+    if not config["accounts"]:
+        return None
+    with connections[alias].cursor() as cur:
+        cur.execute(
+            """SELECT t.account_id::text,t.transaction_date,t.transaction_type,t.amount,t.import_fingerprint
+            FROM fin.transactions t JOIN fin.accounts a ON a.id=t.account_id AND a.my_org_unit_id=t.my_org_unit_id
+            WHERE t.my_org_unit_id=%s AND t.account_id::text=ANY(%s) AND a.active AND NOT a.is_deleted
+            AND NOT t.is_deleted AND t.import_fingerprint IS NOT NULL AND EXISTS(
+            SELECT 1 FROM fin.clobe_observations o WHERE o.org_id=t.my_org_unit_id AND o.transaction_id=t.id)
+            ORDER BY t.transaction_date DESC,t.id LIMIT 1""",
+            [org, list(config["accounts"])],
+        )
+        row = cur.fetchone()
+    if not row or row[2] not in (types["in"], types["out"]):
+        return None
+    aid, day, direction, value, fp = row
+    return dict(
+        org=org,
+        biz=biz,
+        aid=aid,
+        day=day,
+        fp=fp,
+        amounts=(int(value), 0) if direction == types["in"] else (0, int(value)),
+    )
 
 
 @login_required
@@ -737,4 +770,32 @@ def check_clobe(request, record_id):
         + params.urlencode()
         + "#bank-"
         + str(record_id)
+    )
+
+
+@login_required
+@never_cache
+@require_http_methods(["POST"])
+def diagnose_clobe(request):
+    alias = require_finance_access(request, write=True)
+    units = _choices(alias)[0]
+    org = _selected_org(request, units)
+    if not org or org != request.POST.get("org"):
+        return HttpResponse("귀속회사를 다시 확인하세요.", status=403)
+    config = clobe_mcp.binding(alias, org)
+    if clobe_mcp.readiness(config):
+        return HttpResponse("클로브 연결 설정을 확인하세요.", status=409)
+    company = next(u for u in units if u["id"] == org)
+    biz = clobe.digits(company["biz_no"])
+    sample = check_sample(alias, org, config, biz, codes(alias))
+    report = clobe_mcp.diagnose(config, biz, sample)
+    return render(
+        request,
+        "geoflow_ops/finance/_clobe_status.html",
+        dict(
+            org=org,
+            editable=True,
+            report=report,
+            groups=report["groups"] or clobe.ACCOUNT_GROUPS,
+        ),
     )

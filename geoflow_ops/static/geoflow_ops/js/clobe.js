@@ -9,6 +9,28 @@
       } catch { window.prompt("내용 복사", button.dataset.copy); }
     };
   });
+  document.addEventListener("submit", async event => {
+    const check = event.target;
+    if (check.id !== "clobe-diagnose") return;
+    event.preventDefault();
+    const button = check.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = "인증 및 계정 확인 중…";
+    try {
+      const res = await fetch(check.action, {
+        method: "POST", body: new FormData(check), mode: "same-origin", redirect: "error"
+      });
+      if (!res.ok) throw new Error();
+      const page = new DOMParser().parseFromString(await res.text(), "text/html");
+      const next = page.getElementById("clobe-status");
+      if (!next) throw new Error();
+      byId("clobe-status").replaceWith(next);
+    } catch {
+      button.textContent = "점검 실패 · 새로고침 후 다시 확인";
+      button.disabled = false;
+    }
+  });
   const form = byId("review");
   if (!form) return;
   const contracts = JSON.parse(byId("contracts").textContent);
