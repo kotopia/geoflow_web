@@ -1,0 +1,75 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load static humanize %}
+{% block title %}클로브 | GeoFlow{% endblock %}
+{% block content %}
+{% include "geoflow_ops/finance/_nav.html" %}
+<div class="d-flex align-items-center justify-content-between mb-3">
+<h1 class="h3 mb-0">클로브 · {{ company.name|default:"회사 선택" }}</h1>
+<a href="https://app.clobe.ai/" rel="noopener noreferrer" target="_blank" class="btn btn-outline-primary">클로브 열기 ↗</a></div>
+{% if not org %}<div class="alert alert-info p-3">상단에서 귀속회사 한 곳을 선택하세요.</div>{% else %}
+<ul class="nav nav-tabs">
+<li><a class="nav-link {% if tab == 'send' %}active{% endif %}" href="?org={{ org }}">등록 작업표</a></li>
+<li><a class="nav-link {% if tab == 'map' %}active{% endif %}" href="?tab=map&org={{ org }}">계정 연결</a></li>
+{% if editable %}<li><a class="nav-link {% if tab == 'import' %}active{% endif %}" href="?tab=import&org={{ org }}">엑셀 대조</a></li>{% endif %}
+</ul>
+<div class="card"><div class="card-body">
+{% if problem %}<div class="alert alert-warning p-2">{{ problem }}</div>{% endif %}
+{% if tab == 'map' %}
+<p>GeoFlow 세부분류마다 클로브 계정을 선택하거나 직접 입력하세요. 빈칸으로 저장하면 매핑이 해제됩니다.</p>
+<datalist id="labels">{% for group,labels in groups.items %}{% for label in labels %}<option value="{{ label }}">{{ group }}</option>{% endfor %}{% endfor %}</datalist>
+<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="action" value="map">
+{% regroup categories by group as sets %}
+{% for s in sets %}<details class="border-bottom py-2"><summary class="fw-bold">{{ s.grouper }} · {{ s.list|length }}</summary>
+{% for c in s.list %}<label class="row align-items-center my-2"><span class="col-sm-4">{{ c.name }}</span><span class="col-sm-6"><input class="form-control form-control-sm" name="label_{{ c.id }}" list="labels" value="{{ c.mapped }}" maxlength="150" placeholder="클로브 계정 검색 또는 하위 계정 입력" {% if not editable %}disabled{% endif %}></span></label>{% endfor %}</details>{% endfor %}
+{% if editable %}<button class="btn btn-primary mt-3">계정 연결 저장</button>{% endif %}</form>
+{% elif tab == 'import' %}
+{% if editable %}
+<form method="post" enctype="multipart/form-data" class="d-flex flex-wrap align-items-end gap-2 mb-3">{% csrf_token %}
+<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="action" value="preview">
+<label>세금계산서 · 전체<input type="file" class="form-control" name="invoice" accept=".xlsx"></label>
+<label>입출금 · 통합 라벨링 내역<input type="file" name="bank" class="form-control" accept=".xlsx"></label>
+<button class="btn btn-outline-primary">미리보기</button></form>
+{% if review %}
+<p>계산서 {{ review.invoices }}건 · 입출금 {{ review.banks }}건 · 증빙 후보 {{ review.matched }}건 · 보류 {{ review.held }}건</p>
+<p>신규 행은 장부에 등록하고 기존 입출금은 대조 이력만 추가합니다. 직접 연결은 별도 선택하세요. 계약 검색 시 추천을 먼저 표시합니다.</p>
+<form method="post" id="review">{% csrf_token %}
+<input type="hidden" name="action" value="commit"><input type="hidden" name="token" value="{{ review.token }}"><input type="hidden" name="org" value="{{ org }}">
+<div class="table-responsive" style="max-height:55vh"><table class="table table-sm">
+<thead class="sticky-top bg-light"><tr><th>저장</th><th>일자 / 구분</th><th>품목 · 적요</th><th>금액</th><th>계약 / 계정</th><th>확인 · 증빙</th></tr></thead><tbody>
+{% for x in review.items %}<tr>
+<td>{% if x.selectable %}<input type="checkbox" name="pick" value="{{ x.index }}" aria-label="{{ x.index }} 저장">{% endif %} {{ x.index }}</td>
+<td class="text-nowrap">{{ x.day }}<br>{% if x.bank %}{{ x.incoming|yesno:"입금,출금" }} {{ x.account }}{% else %}{{ x.incoming|yesno:"매출,매입" }}{% endif %}</td>
+<td>{{ x.text }}<small class="d-block text-muted">{{ x.payload.source_partner_name }} {{ x.label }} {{ x.group }}</small></td>
+<td class="text-end text-nowrap">{{ x.amount|intcomma }}원</td>
+<td style="min-width:220px">{% if x.existing %}기존 자료{% elif x.selectable %}
+<input class="form-control form-control-sm contract" placeholder="계약 추천 · 검색" list="choices" data-key="{{ x.index }}" data-top="{{ x.shortlist|join:',' }}" disabled>
+<input type="hidden" name="contract_{{ x.index }}" disabled>
+{% if x.bank %}<select name="category_{{ x.index }}" class="form-select form-select-sm" disabled><option value="">계정 미지정</option></select>{% endif %}
+{% endif %}</td>
+<td>{{ x.warning }} {{ x.proof }} {{ x.proof_state }} {{ x.match }}
+{% if x.selectable and x.proof_state == '일치 후보' %}<label><input type="checkbox" name="pair" value="{{ x.index }}" disabled> 직접 연결</label>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><button class="btn btn-primary mt-2" disabled id="save">선택 저장</button></form>
+<datalist id="choices"></datalist>
+<template id="categories">{% for c in categories %}<option value="{{ c.code }}">{{ c.group }} / {{ c.name }}</option>{% endfor %}</template>
+{{ contracts|json_script:"contracts" }}
+{% endif %}{% endif %}
+{% else %}
+<p>GeoFlow에서 확정한 계정·계약 그룹·직접 연결 금액을 복사해 클로브에 직접 등록하세요. 엑셀 대조 결과는 원본 표기만 비교하며 정산 완료를 보장하지 않습니다.</p>
+<form class="d-flex flex-wrap gap-2 align-items-center mb-3"><input type="hidden" name="org" value="{{ org }}">
+<input type="date" aria-label="시작일" name="start" value="{{ start }}"> – <input type="date" aria-label="종료일" name="end" value="{{ end }}">
+<button class="btn btn-primary btn-sm">조회</button><button class="btn btn-outline-primary btn-sm" name="download" value="1">작업표 다운로드</button>
+<span class="ms-auto">{{ records|length }}건</span></form>
+<div class="table-responsive"><table class="table table-hover table-sm">
+<thead><tr><th>거래일 · 계좌</th><th>적요 · 거래처</th><th class="text-end">금액</th><th>계정 · 계약 그룹</th><th>직접 연결 증빙</th><th>대조 결과</th><th></th></tr></thead>
+<tbody>{% for r in records %}<tr>
+<td class="text-nowrap">{{ r.day|date:"Y-m-d" }}<small class="d-block">{{ r.account|default:"" }}</small></td>
+<td><a href="{% url 'tenant:finance_ledger' %}?org={{ org }}&year={{ r.day.year }}&month={{ r.day.month }}&settle_source={{ r.id }}">{{ r.description|default:"연결 검토" }}</a><small class="d-block">{{ r.partner|default:"" }}</small></td>
+<td class="text-end text-nowrap {% if r.flow == '입금' %}text-danger{% else %}text-primary{% endif %}">{{ r.flow }} {{ r.amount|intcomma }}원</td>
+<td>{{ r.label|default:"—" }}<small class="d-block">{{ r.group|default:"—" }}</small></td><td>{{ r.proofs|default:"—" }}</td>
+<td>{{ r.state }}{% if r.source_at %}<details><summary>원본</summary>{{ r.source_at|date:"Y-m-d H:i" }} · {{ r.bank_label }} · {{ r.group_label }} · {{ r.party_label }} · {{ r.evidence }}</details>{% endif %}</td>
+<td>{% if r.state == "등록 대기" %}<button type="button" class="btn btn-outline-primary btn-sm text-nowrap" data-copy="계정 {{ r.label }} / 그룹 {{ r.group }} / 거래처 {{ r.partner|default:'—' }} / {{ r.flow }} {{ r.amount|intcomma }}원 / 직접 연결 {{ r.proofs|default:'—' }}">복사</button>{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="7">조회된 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}</div></div>
+<script defer src="{% static 'geoflow_ops/js/clobe.js' %}"></script>
+{% endif %}
+{% endblock %}

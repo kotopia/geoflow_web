@@ -10,6 +10,7 @@ app_name = "tenant"
 from . import finance_settlement, finance_ledger_tools, finance_overview
 from .finance_contract_settlement import contract_settlement
 
+from .finance_clobe import clobe_finance
 urlpatterns = [
     path("contracts/<uuid:contract_id>/settlement/", contract_settlement, name="contract_settlement"),
     path("finance/overview/", finance_overview.overview, name="finance_overview"),
@@ -56,6 +57,7 @@ urlpatterns = [
     path("finance/claims/", finance_security_views.finance_claims, name="finance_claims"),
     path("finance/invoices/", finance_security_views.finance_invoices, name="finance_invoices"),
     path("finance/payments/", finance_security_views.finance_payments, name="finance_payments"),
+    path("finance/clobe/", clobe_finance, name="finance_clobe"),
     path("finance/ledger/", finance_security_views.finance_ledger, name="finance_ledger"),
     path("finance/balance/", finance_security_views.finance_balance, name="finance_balance"),
     path("finance/settings/", finance_security_views.finance_settings, name="finance_settings"),

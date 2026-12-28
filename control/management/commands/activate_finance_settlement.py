@@ -18,6 +18,7 @@ TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
+CLOBE = ("webgisapp", "0080_clobe_review")
 GROUPS = ("webgisapp", "0078_contract_settlement")
 CARD_NUMBER = ("webgisapp", "0076_finance_card_number")
 ACCOUNT_ALIASES = ("webgisapp", "0074_finance_account_card_alias")
@@ -144,6 +145,12 @@ def verify_direct(connection):
     verify_ledger(connection)
 
 
+def verify_clobe(connection):
+    with connection.cursor() as cur:
+        cur.execute("SELECT org_id, category_id, label FROM fin.clobe_labels LIMIT 0")
+        cur.execute("SELECT transaction_id, source_at, evidence FROM fin.clobe_observations LIMIT 0")
+
+
 def verify_groups(connection):
     with connection.cursor() as cur:
         cur.execute("SELECT id, revision FROM fin.settlement_groups LIMIT 0")
@@ -193,6 +200,8 @@ class Command(BaseCommand):
             self.activate(tenants, CARD_NUMBER, verify_card_number, options)
         if all(CARD_NUMBER in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
             self.activate(tenants, GROUPS, verify_groups, options)
+        if all(GROUPS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+            self.activate(tenants, CLOBE, verify_clobe, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]
