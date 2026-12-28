@@ -121,9 +121,23 @@ def parse(file, bank, org, biz, accounts):
                     amount=amount,
                     description=text[:500],
                     source_partner_name=val("거래자명")[:255],
-                    memo=val("메모"),
+                    memo=str(r["메모"] or ""),
                 )
+                try:
+                    tags = memo_codes(p["memo"])
+                    p["memo"] = (
+                        TAG.sub("", p["memo"], count=1).removeprefix(" ")
+                        if tags
+                        else p["memo"]
+                    )
+                    hint = ", ".join(tags)
+                except ValueError as exc:
+                    tags = []
+                    hint = str(exc)
                 extra = dict(
+                    source_memo=str(r["메모"] or ""),
+                    tags=tags,
+                    tag_hint=hint,
                     account_key=key(org, digits(val("계좌번호"))),
                     label=val("계정 라벨"),
                     party=val("거래처 라벨"),
@@ -237,7 +251,9 @@ def recommend(row, contracts):
         common = len(
             tokens.intersection(re.findall(r"[가-힣a-zA-Z0-9]{3,}", c["name"]))
         )
-        if exact or same or common:
+        if c.get("code") in row.get("tags", []) and c["code"] != "COMMON":
+            choices.append((1000, c))
+        elif exact or same or common:
             choices.append((100 * exact + 30 * same + min(common, 10), c))
     return [c for _, c in sorted(choices, key=lambda p: -p[0])[:5]]
 
@@ -315,3 +331,79 @@ ACCOUNT_GROUPS = {
     "자산 취득": ["유형자산 취득", "무형자산 취득", "금융자산 취득"],
     "내부 자금이동": ["계좌간 입금", "계좌간 출금"],
 }
+
+# Reserve only a single leading tag. Never reinterpret arbitrary user text as a tag.
+CODE = re.compile(r"[A-Za-z0-9가-힣][A-Za-z0-9가-힣_.-]{0,79}")
+TAG = re.compile(r"^\[GF:([^\]]+)\](?=\s|$)")
+
+
+def memo_codes(memo):
+    if memo is None:
+        raise ValueError("원문 미확인")
+    if not re.search(r"\[\s*GF\s*:", memo, re.I):
+        return []
+    hit = TAG.match(memo)
+    if not hit or len(re.findall(r"\[\s*GF\s*:", memo, re.I)) != 1:
+        raise ValueError("태그 위치·중복 확인")
+    codes = hit[1].split(",")
+    if not all(CODE.fullmatch(c) for c in codes) or len(set(codes)) != len(codes):
+        raise ValueError("계약코드 확인")
+    return codes
+
+
+def contract_memo(memo, codes):
+    current = memo_codes(memo)
+    if not codes or not all(c and CODE.fullmatch(c) for c in codes):
+        raise ValueError("귀속 확인")
+    if set(current) == set(codes):
+        return memo
+    tag = "[GF:" + ",".join(dict.fromkeys(codes)) + "]"
+    if current:
+        return tag + memo[TAG.match(memo).end() :]
+    return tag + (" " + memo if memo else "")
+
+
+def plan_memo(row):
+    codes = (
+        row.get("parts")
+        if row["split"]
+        else ["COMMON" if row["office_common"] else row["code"]]
+    )
+    row["contract_codes"] = ", ".join(c or "?" for c in codes or [])
+    row["tag_only"] = ""
+    row["proposed"] = ""
+    row["original_codes"] = ""
+    source = row.get("source_memo")
+    try:
+        if source is None:
+            row["tag_only"] = contract_memo("", codes)
+        current = memo_codes(source)
+        row["original_codes"] = ", ".join(current)
+        value = contract_memo(source, codes)
+        row["proposed"] = value
+        row["memo_state"] = (
+            "일치" if value == source else "변경 검토" if current else "추가 대기"
+        )
+    except ValueError as exc:
+        row["memo_state"] = str(exc)
+
+
+def suggest_invoices(invoices, banks):
+    """Unlinked candidates inside one company upload. Never auto-pair from name alone."""
+    lookup = defaultdict(list)
+
+    def norm(text):
+        return "".join(text.split()).casefold()
+
+    for x in invoices:
+        name = norm(x["payload"]["source_partner_name"])
+        if name and not x["warning"]:
+            lookup[(x["incoming"], x["amount"], name)].append(x["index"])
+    for x in banks:
+        if x["warning"] or x["proof"]:
+            continue
+        name = norm(x["payload"]["source_partner_name"])
+        if name and name == norm(x["text"]):
+            matches = lookup[(x["incoming"], x["amount"], name)]
+            if len(matches) == 1:
+                x["suggestion"] = matches[0]

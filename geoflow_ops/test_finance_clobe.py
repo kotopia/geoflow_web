@@ -120,6 +120,7 @@ class ClobeTest(SimpleTestCase):
             partner="",
             bank_label="매출",
             group_label="사무실 공통",
+            source_memo="[GF:COMMON]",
             evidence="증빙",
         )
         with patch.object(view, "rows", return_value=[row]):
@@ -139,3 +140,173 @@ class ClobeTest(SimpleTestCase):
             self.assertEqual(state(), "표기 일치")
             row.update(bank_label="기타")
             self.assertEqual(state(), "등록 대기")
+
+    def test_memo_protection(self):
+        for original in (
+            None,
+            "[GF:]",
+            "x [GF:1]",
+            "[GF:A] [GF:B]",
+            "[gf:B]",
+            "[GF:A]x",
+            "[GF:A,A]",
+        ):
+            with self.assertRaises(ValueError):
+                clobe.contract_memo(original, ["2026-011"])
+        body = "  원문\n \t메모 "
+        new = clobe.contract_memo(body, ["2026-011", "CT-2026-0001", "2026-011"])
+        self.assertEqual(new, "[GF:2026-011,CT-2026-0001] " + body)
+        self.assertEqual(clobe.contract_memo(new, ["COMMON"]), "[GF:COMMON] " + body)
+        self.assertEqual(clobe.contract_memo(new, ["CT-2026-0001", "2026-011"]), new)
+        row = dict(split=True, parts=["2026-003", None], source_memo="")
+        clobe.plan_memo(row)
+        self.assertFalse(row["proposed"])
+
+    def test_recommend_tag(self):
+        c = dict(id="1", name="다른 계약", client_id="", code="2026-004")
+        self.assertEqual(
+            clobe.recommend(dict(text="", payload={}, tags=[c["code"]]), [c]), [c]
+        )
+
+    def test_bank_identity(self):
+        from .services import clobe_mcp as m
+
+        item = dict(
+            transactionId=12,
+            accountId=1,
+            transactionAt="2026-12-01T00:01:00+09:00",
+            inAmount=100,
+            outAmount=0,
+            afterBalance=110,
+            memo=None,
+        )
+        src = dict(
+            aid="a",
+            org="o",
+            biz="1234567890",
+            day="2026-12-01",
+            amounts=(100, 0),
+            fp=clobe.key("o", "bank", "a", "2026-12-01 00:01:00", 100, 0, 110),
+        )
+        conf = dict(company="c", accounts={"a": 1})
+        context = dict(companies=[dict(companyId="c", businessRegNo=src["biz"])])
+
+        def match(items):
+            return m.bank_match(
+                MagicMock(side_effect=[context, dict(items=items)]), conf, src
+            )
+
+        self.assertEqual(match([item]), item)
+        for invalid in (
+            [item, item],
+            [dict(item, accountId=3)],
+            [dict(item, afterBalance=500)],
+        ):
+            with self.assertRaises(m.Unavailable):
+                match(invalid)
+        src["biz"] = "1111111111"
+        with self.assertRaises(m.Unavailable):
+            match([item])
+
+    def test_preview_no_writes(self):
+        from .services import clobe_mcp as m
+
+        query = MagicMock(
+            side_effect=[
+                dict(
+                    items=[
+                        dict(id="a", type="SALES", totalAmount=100, unmappedAmount=100)
+                    ]
+                ),
+                dict(
+                    newLinkCount=1,
+                    alreadyLinkedCount=0,
+                    newLinkTotal=100,
+                    items=[dict(invoiceRemainingAfter=0, bankUnlinkedAfter=0)],
+                ),
+            ]
+        )
+        m.preview_link(
+            query,
+            "c",
+            dict(labelId=5, transactionId=1, hasEvidence=False, labelAmount=100),
+            dict(approval="a", amount=100, kind="SALES", day="2026-12-01"),
+        )
+        self.assertEqual(
+            [call.args[0] for call in query.call_args_list],
+            ["get_tax_invoices", "preview_tax_invoice_bank_links"],
+        )
+
+    def test_check_access(self):
+        with patch(
+            "geoflow_ops.services.entity_access.current_db_alias",
+            return_value="tenant-test",
+        ):
+            with self.assertRaises(PermissionDenied):
+                view.check_clobe(request_for({"finance.view"}, method="post"), "uid")
+
+    def test_suggestion_never_creates_pair(self):
+        inv = dict(
+            incoming=True,
+            amount=30,
+            index="i4",
+            payload=dict(source_partner_name="테스트 회사"),
+            warning="",
+        )
+        bank = dict(inv, index="b3", proof="", text="테스트회사")
+        clobe.suggest_invoices([inv], [bank])
+        self.assertEqual(bank["suggestion"], "i4")
+        self.assertNotIn("match", bank)
+        other = dict(bank)
+        del other["suggestion"]
+        clobe.suggest_invoices([inv, inv], [other])
+        self.assertNotIn("suggestion", other)
+
+    def test_codex_allowlist(self):
+        from .services import clobe_mcp as m
+        import json
+        import os
+        from io import StringIO
+
+        proc = MagicMock()
+        proc.stdin = StringIO()
+        proc.stdout = StringIO(
+            "".join(
+                json.dumps(dict(id=i, result=r)) + "\n"
+                for i, r in [
+                    (1, {}),
+                    (3, dict(thread=dict(id="session"))),
+                    (
+                        4,
+                        dict(
+                            data=[
+                                dict(
+                                    name="clobe",
+                                    tools=dict(
+                                        get_my_context=dict(
+                                            inputSchema=dict(properties=dict(input={}))
+                                        )
+                                    ),
+                                )
+                            ]
+                        ),
+                    ),
+                    (5, dict(structuredContent=dict(companies=[]))),
+                ]
+            )
+        )
+        with patch.dict(
+            os.environ,
+            GEOFLOW_CLOBE_HOME=os.path.abspath("."),
+            GEOFLOW_CLOBE_CLI=os.path.abspath("codex"),
+        ), patch.object(m.subprocess, "Popen", return_value=proc):
+            with m.session() as query:
+                self.assertEqual(query("get_my_context", {}), dict(companies=[]))
+                with self.assertRaises(m.Unavailable):
+                    query("upsert_bank_transaction_memo", {})
+                self.assertEqual(
+                    json.loads(proc.stdin.getvalue().splitlines()[-1])["params"][
+                        "arguments"
+                    ],
+                    {"input": {}},
+                )

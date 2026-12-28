@@ -23,7 +23,7 @@ from .finance_import_views_v4 import _choices
 from .finance_import_views_v5 import _commit_preview
 from .finance_pages_v4 import _selected_org
 from .finance_settlement import rows, save_direct, source_record
-from .services import clobe
+from .services import clobe, clobe_mcp
 from .services.finance_access import require_finance_access, can_edit_finance
 from .services.ledger_reporting import category_rules
 from .views_finance import _semantic_code
@@ -176,6 +176,7 @@ def preview(alias, org, biz, files, types, contracts):
             raise ValueError("가져올 내용이 없습니다.")
         prior = inspect_records(cur, org, items, types)
     clobe.match_proofs(invoices, banks, prior)
+    clobe.suggest_invoices(invoices, banks)
     partners = _partner_indexes(alias)
     for x in items:
         p = x["payload"]
@@ -288,8 +289,9 @@ def commit(request, alias, org, contracts, types):
                 continue
             cur.execute(
                 """INSERT INTO fin.clobe_observations(org_id,transaction_id,actor,source_at,traded_at,
-                bank_label,group_label,party_label,evidence) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT DO NOTHING""",
+                bank_label,group_label,party_label,evidence,source_memo) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (org_id,transaction_id,source_at) DO UPDATE SET source_memo=excluded.source_memo
+                WHERE fin.clobe_observations.source_memo IS NULL""",
                 [
                     org,
                     x["existing"],
@@ -300,6 +302,7 @@ def commit(request, alias, org, contracts, types):
                     x["group"],
                     x["party"],
                     x["proof"],
+                    x.get("source_memo"),
                 ],
             )
             observed += cur.rowcount
@@ -350,10 +353,16 @@ def ledger(cur, org, start, end, types, categories):
         t.description,t.category_code,t.office_common,k.code,k.name AS title,p.name AS partner,
         COALESCE(NULLIF(a.display_alias,''),a.account_name) AS account,
         o.source_at,o.traded_at,o.bank_label,o.party_label,o.group_label,o.evidence,
-        EXISTS(SELECT 1 FROM fin.transaction_parts s WHERE s.transaction_id=t.id) AS split
+        CASE WHEN m.read_at IS NOT NULL AND (o.source_at IS NULL OR m.read_at >= o.source_at AT TIME ZONE 'Asia/Seoul')
+          THEN m.source_memo ELSE o.source_memo END AS source_memo,
+        m.read_at,m.is_unclassified,
+        ARRAY(SELECT CASE WHEN s.office THEN 'COMMON' ELSE sc.code END FROM fin.transaction_parts s
+           LEFT JOIN ctr.contracts sc ON sc.id=s.contract_id AND sc.org_unit_id=t.my_org_unit_id
+           WHERE s.transaction_id=t.id ORDER BY s.line) AS parts
         FROM fin.transactions t LEFT JOIN ctr.contracts k ON k.id=t.contract_id AND k.org_unit_id=t.my_org_unit_id
         LEFT JOIN ctr.partners p ON p.id=t.partner_id
         LEFT JOIN fin.accounts a ON a.id=t.account_id AND a.my_org_unit_id=t.my_org_unit_id
+        LEFT JOIN fin.clobe_bank_snapshot m ON m.transaction_id=t.id AND m.org_id=t.my_org_unit_id
         LEFT JOIN LATERAL (SELECT * FROM fin.clobe_observations
            WHERE transaction_id=t.id AND org_id=t.my_org_unit_id ORDER BY source_at DESC LIMIT 1) o ON true
         WHERE t.my_org_unit_id=%s AND NOT t.is_deleted AND t.transaction_date BETWEEN %s AND %s
@@ -375,6 +384,8 @@ def ledger(cur, org, start, end, types, categories):
         links[tid].append((clobe.proof(day, title or ""), value, total, status, kind))
     mapping = {c["code"]: c for c in categories}
     for x in result:
+        x["split"] = bool(x.get("parts"))
+        clobe.plan_memo(x)
         cat = mapping.get(x["category_code"], {})
         x["category"] = cat.get("name", "")
         x["label"] = cat.get("mapped", "")
@@ -403,7 +414,8 @@ def ledger(cur, org, start, end, types, categories):
         elif x["source_at"]:
             same = (
                 x["label"] == x["bank_label"]
-                and x["group"] == x["group_label"]
+                and x["memo_state"] == "일치"
+                and x.get("is_unclassified") is not True
                 and (not x["partner"] or x["party_label"] == x["partner"])
             )
             if items or x["evidence"]:
@@ -434,7 +446,7 @@ def workbook(records, categories, company):
             "금액",
             "적요",
             "계정",
-            "그룹",
+            "계약·귀속",
             "거래처",
             "직접 연결 및 배분액",
             "상태",
@@ -443,6 +455,10 @@ def workbook(records, categories, company):
             "원본 거래처",
             "원본 증빙",
             "대조 파일 기준일",
+            "계약코드",
+            "클로브 원문",
+            "메모 제안",
+            "메모 상태",
         ]
     )
     for r in records:
@@ -450,7 +466,7 @@ def workbook(records, categories, company):
             [company]
             + [
                 r[k]
-                for k in "day account flow amount description label group partner proofs state bank_label group_label party_label evidence source_at".split()
+                for k in "day account flow amount description label group partner proofs state bank_label group_label party_label evidence source_at contract_codes source_memo proposed memo_state".split()
             ]
         )
     labels = book.create_sheet("계정 연결")
@@ -580,8 +596,23 @@ def clobe_finance(request):
                 raise ValueError("조회 기간을 확인하세요.") from None
             with connections[alias].cursor() as cur:
                 records = ledger(cur, org, first, last, types, categories)
+            query = request.GET.get("contract", "").strip()[:100]
+            ctx["contract_filter"] = query
+            if query:
+                records = [
+                    r
+                    for r in records
+                    if any(
+                        query.casefold() in v.casefold()
+                        for v in (r["contract_codes"], r["original_codes"], r["group"])
+                    )
+                ]
             if request.GET.get("download") == "1":
                 return workbook(records, categories, company["name"])
+            ctx["mcp_enabled"] = bool(clobe_mcp.binding(alias, org)) and ctx["editable"]
+            check = request.session.pop("clobe_check", [])
+            if check[:2] == [alias, org]:
+                ctx.update(checked_id=check[2], notice=check[3])
             ctx["records"] = records
     except (IntegrityError, DataError):
         ctx["problem"] = (
@@ -596,3 +627,114 @@ def clobe_finance(request):
             else "입력값을 확인하세요."
         )
     return render(request, template, ctx)
+
+
+@login_required
+@never_cache
+@require_http_methods(["POST"])
+def check_clobe(request, record_id):
+    alias = require_finance_access(request, write=True)
+    org = _selected_org(request, _choices(alias)[0])
+    config = clobe_mcp.binding(alias, org)
+    if not org or request.POST.get("org") != org or not config:
+        return HttpResponse("회사별 클로브 연결을 확인하세요.", status=403)
+    types = codes(alias)
+    try:
+        with connections[alias].cursor() as cur:
+            cur.execute(
+                """SELECT t.transaction_date AS day,t.account_id::text AS aid,t.import_fingerprint AS fp,
+                t.transaction_type AS direction,t.amount,u.biz_no AS biz,t.updated_at
+                FROM fin.transactions t JOIN ops.my_org_units u ON t.my_org_unit_id=u.id
+                JOIN fin.accounts a ON a.id=t.account_id AND a.my_org_unit_id=u.id
+                WHERE t.id=%s AND u.id=%s AND NOT t.is_deleted AND a.active AND NOT a.is_deleted""",
+                [record_id, org],
+            )
+            source = rows(cur)[0]
+            incoming = source["direction"] == types["in"]
+            if not incoming and source["direction"] != types["out"]:
+                raise clobe_mcp.Unavailable
+            value = int(source["amount"])
+            source.update(org=org, amounts=(value, 0) if incoming else (0, value))
+            cur.execute(
+                """SELECT i.written_date AS day,i.approval_no AS approval,b.amount,i.total_amount,i.status,i.invoice_type
+                FROM fin.invoice_bank_links b JOIN fin.tax_invoices i ON b.invoice_id=i.id
+                WHERE b.transaction_id=%s AND i.my_org_unit_id=%s AND NOT i.is_deleted""",
+                [record_id, org],
+            )
+            links = rows(cur)
+        notice = "메모 조회 완료 · 정산 미리보기 대상 없음"
+        with clobe_mcp.session() as query:
+            hit = clobe_mcp.bank_match(query, config, source)
+            if links:
+                notice = "메모 조회 완료 · 정산은 별도 확인 필요"
+                inv = links[0]
+                if (
+                    len(links) == 1
+                    and inv["amount"] == inv["total_amount"] == value
+                    and inv["status"] == types["issued"]
+                    and inv["invoice_type"]
+                    == types["sales" if incoming else "purchase"]
+                ):
+                    inv["kind"] = "SALES" if incoming else "PURCHASE"
+                    try:
+                        clobe_mcp.preview_link(query, config["company"], hit, inv)
+                        notice = f"클로브 정산 미리보기 · {value:,}원 연결 가능 · 양쪽 예상 잔액 0원 (미등록)"
+                    except clobe_mcp.Unavailable:
+                        pass
+        with transaction.atomic(using=alias), connections[alias].cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM fin.transactions WHERE id=%s AND my_org_unit_id=%s AND updated_at=%s AND NOT is_deleted FOR UPDATE",
+                [record_id, org, source["updated_at"]],
+            )
+            if not cur.fetchone():
+                raise clobe_mcp.Unavailable
+            cur.execute(
+                """INSERT INTO fin.clobe_bank_snapshot AS s
+                (org_id,transaction_id,company_id,account_id,bank_id,label_id,category_id,is_unclassified,source_memo)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT(org_id,transaction_id) DO UPDATE SET source_memo=excluded.source_memo,
+                label_id=excluded.label_id,category_id=excluded.category_id,is_unclassified=excluded.is_unclassified,read_at=clock_timestamp()
+                WHERE (s.company_id,s.account_id,s.bank_id)=(excluded.company_id,excluded.account_id,excluded.bank_id)""",
+                [
+                    org,
+                    record_id,
+                    config["company"],
+                    hit["accountId"],
+                    hit["transactionId"],
+                    hit.get("labelId"),
+                    hit.get("categoryId"),
+                    hit.get("isUnclassified"),
+                    hit["memo"] or "",
+                ],
+            )
+            if not cur.rowcount:
+                raise clobe_mcp.Unavailable
+    except (
+        clobe_mcp.Unavailable,
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
+        IndexError,
+        AttributeError,
+        IntegrityError,
+        DataError,
+    ):
+        notice = "대조 보류 · 서버 인증, 계좌 매핑 또는 클로브 거래 원본을 확인하세요."
+    params = QueryDict("", mutable=True)
+    params.update(
+        dict(
+            org=org,
+            start=request.POST.get("start", ""),
+            end=request.POST.get("end", ""),
+            contract=request.POST.get("contract", ""),
+        )
+    )
+    request.session["clobe_check"] = [alias, org, str(record_id), notice]
+    return redirect(
+        reverse("tenant:finance_clobe")
+        + "?"
+        + params.urlencode()
+        + "#bank-"
+        + str(record_id)
+    )
