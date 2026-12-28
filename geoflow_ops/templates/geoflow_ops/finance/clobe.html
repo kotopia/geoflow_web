@@ -15,8 +15,8 @@
 <div class="card"><div class="card-body">
 {% if problem %}<div class="alert alert-warning p-2">{{ problem }}</div>{% endif %}
 {% if tab == 'map' %}
+{% include "geoflow_ops/finance/_clobe_status.html" %}
 <p>GeoFlow 세부분류마다 클로브 계정을 선택하거나 직접 입력하세요. 빈칸으로 저장하면 매핑이 해제됩니다.</p>
-<datalist id="labels">{% for group,labels in groups.items %}{% for label in labels %}<option value="{{ label }}">{{ group }}</option>{% endfor %}{% endfor %}</datalist>
 <form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="action" value="map">
 {% regroup categories by group as sets %}
 {% for s in sets %}<details class="border-bottom py-2"><summary class="fw-bold">{{ s.grouper }} · {{ s.list|length }}</summary>
@@ -79,6 +79,6 @@
 {% if r.memo_state != "일치" %}<button type="button" class="btn btn-outline-primary btn-sm mt-1" data-copy="{{ r.proposed }}">메모 복사</button>{% endif %}{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7">조회된 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}</div></div>
-<script defer src="{% static 'geoflow_ops/js/clobe.js' %}"></script>
+<script defer src="{% static 'geoflow_ops/js/clobe.js' %}?v=diagnose"></script>
 {% endif %}
 {% endblock %}

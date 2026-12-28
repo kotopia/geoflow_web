@@ -310,3 +310,95 @@ class ClobeTest(SimpleTestCase):
                     ],
                     {"input": {}},
                 )
+
+
+class ClobeDiagnosticTests(SimpleTestCase):
+    def test_only_editor_can_check(self):
+        with patch(
+            "geoflow_ops.services.entity_access.current_db_alias",
+            return_value="tenant-test",
+        ):
+            with self.assertRaises(PermissionDenied):
+                view.diagnose_clobe(request_for({"finance.view"}, method="post"))
+
+    def test_wrong_company_fails_before_query(self):
+        with patch.object(
+            view, "require_finance_access", return_value="test"
+        ), patch.object(view, "_choices", return_value=([],)), patch.object(
+            view, "_selected_org", return_value="unit"
+        ), patch.object(
+            view.clobe_mcp, "session"
+        ) as session:
+            response = view.diagnose_clobe(request_for(method="post"))
+            self.assertEqual(response.status_code, 403)
+            session.assert_not_called()
+
+    def test_duplicate_accounts_blocked(self):
+        from .services import clobe_mcp as m
+
+        with patch.dict(
+            "os.environ",
+            GEOFLOW_CLOBE_BINDINGS='{"t":{"u":{"company":"c","accounts":{"a":1,"b":1}}}}',
+        ):
+            self.assertIsNone(m.binding("t", "u"))
+
+    def test_read_accounts_across_pages(self):
+        from .services import clobe_mcp as m
+
+        first = {
+            "categoryId": 1,
+            "category1": "비용",
+            "category2": "급여",
+            "companyDetailedCategories": [{}],
+        }
+        pages = [
+            dict(hasNext=True, categoryLabels=[first]),
+            dict(
+                hasNext=False,
+                categoryLabels=[dict(first, categoryId=2, category2="보험료")],
+                totalElements=2,
+            ),
+        ]
+        query = MagicMock(side_effect=pages)
+        self.assertEqual(
+            m.read_categories(query, "c"), ({"비용": ["급여", "보험료"]}, 2, 2)
+        )
+        self.assertEqual([c.args[1]["page"] for c in query.call_args_list], [0, 1])
+        with self.assertRaises(m.Unavailable):
+            m.read_categories(MagicMock(side_effect=[pages[0], pages[0]]), "c")
+
+    def test_second_process_failure_is_visible(self):
+        from .services import clobe_mcp as m
+        from contextlib import nullcontext
+
+        ctx = dict(companies=[dict(companyId="c", businessRegNo="1234567890")])
+        first = MagicMock(
+            side_effect=[
+                ctx,
+                dict(
+                    hasNext=False, categoryLabels=[dict(categoryId=1, category1="매출")]
+                ),
+            ]
+        )
+        with patch.object(
+            m, "session", side_effect=[nullcontext(first), m.Unavailable("private")]
+        ) as sessions:
+            report = m.diagnose(dict(company="c"), "1234567890")
+            self.assertEqual(sessions.call_count, 2)
+            self.assertEqual(report["verified"], 1)
+            self.assertIn("2/2", report["phase"])
+            self.assertNotIn("private", str(report))
+
+    def test_company_mismatch_stops_labels(self):
+        from .services import clobe_mcp as m
+        from contextlib import nullcontext
+
+        query = MagicMock(
+            return_value=dict(
+                companies=[dict(companyId="wrong", businessRegNo="1234567890")]
+            )
+        )
+        with patch.object(m, "session", return_value=nullcontext(query)):
+            result = m.diagnose({"company": "c"}, "1234567890")
+            self.assertEqual(result["verified"], 0)
+            query.assert_called_once_with("get_my_context", {})
