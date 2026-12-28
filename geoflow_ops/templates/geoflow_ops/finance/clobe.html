@@ -46,7 +46,7 @@
 <input type="hidden" name="contract_{{ x.index }}" disabled>
 {% if x.bank %}<select name="category_{{ x.index }}" class="form-select form-select-sm" disabled><option value="">계정 미지정</option></select>{% endif %}
 {% endif %}</td>
-<td>{{ x.warning }} {{ x.proof }} {{ x.proof_state }} {{ x.match }}
+<td>{% if x.tag_hint %}<small class="d-block text-primary">메모 · {{ x.tag_hint }}</small>{% endif %}{% if x.suggestion %}<small class="text-primary">이름·금액 일치 · {{ x.suggestion }} 확인 필요</small>{% endif %}{{ x.warning }} {{ x.proof }} {{ x.proof_state }} {{ x.match }}
 {% if x.selectable and x.proof_state == '일치 후보' %}<label><input type="checkbox" name="pair" value="{{ x.index }}" disabled> 직접 연결</label>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div><button class="btn btn-primary mt-2" disabled id="save">선택 저장</button></form>
 <datalist id="choices"></datalist>
@@ -54,20 +54,29 @@
 {{ contracts|json_script:"contracts" }}
 {% endif %}{% endif %}
 {% else %}
-<p>GeoFlow에서 확정한 계정·계약 그룹·직접 연결 금액을 복사해 클로브에 직접 등록하세요. 엑셀 대조 결과는 원본 표기만 비교하며 정산 완료를 보장하지 않습니다.</p>
+<p>계약코드는 입출금 메모 앞에 표시합니다. 복사 전에 클로브의 최신 원문과 비교하세요. 자동 전송 꺼짐 · 정산은 직접 연결 기준입니다.</p>
 <form class="d-flex flex-wrap gap-2 align-items-center mb-3"><input type="hidden" name="org" value="{{ org }}">
 <input type="date" aria-label="시작일" name="start" value="{{ start }}"> – <input type="date" aria-label="종료일" name="end" value="{{ end }}">
-<button class="btn btn-primary btn-sm">조회</button><button class="btn btn-outline-primary btn-sm" name="download" value="1">작업표 다운로드</button>
+<input type="search" class="form-control form-control-sm w-auto" name="contract" value="{{ contract_filter }}" placeholder="계약번호 · 사업명" aria-label="계약번호 또는 사업명"><button class="btn btn-primary btn-sm">조회</button><button class="btn btn-outline-primary btn-sm" name="download" value="1">작업표 다운로드</button>
 <span class="ms-auto">{{ records|length }}건</span></form>
 <div class="table-responsive"><table class="table table-hover table-sm">
-<thead><tr><th>거래일 · 계좌</th><th>적요 · 거래처</th><th class="text-end">금액</th><th>계정 · 계약 그룹</th><th>직접 연결 증빙</th><th>대조 결과</th><th></th></tr></thead>
-<tbody>{% for r in records %}<tr>
+<thead><tr><th>거래일 · 계좌</th><th>적요 · 거래처</th><th class="text-end">금액</th><th>계정 · 귀속</th><th>직접 연결 증빙</th><th>대조 결과</th><th>클로브 메모</th></tr></thead>
+<tbody>{% for r in records %}<tr id="bank-{{ r.id }}">
 <td class="text-nowrap">{{ r.day|date:"Y-m-d" }}<small class="d-block">{{ r.account|default:"" }}</small></td>
 <td><a href="{% url 'tenant:finance_ledger' %}?org={{ org }}&year={{ r.day.year }}&month={{ r.day.month }}&settle_source={{ r.id }}">{{ r.description|default:"연결 검토" }}</a><small class="d-block">{{ r.partner|default:"" }}</small></td>
 <td class="text-end text-nowrap {% if r.flow == '입금' %}text-danger{% else %}text-primary{% endif %}">{{ r.flow }} {{ r.amount|intcomma }}원</td>
-<td>{{ r.label|default:"—" }}<small class="d-block">{{ r.group|default:"—" }}</small></td><td>{{ r.proofs|default:"—" }}</td>
+<td>{{ r.label|default:"—" }}<small class="d-block">{% if r.split %}분할 · {{ r.contract_codes }}{% else %}{{ r.group|default:"—" }}{% endif %}</small></td><td>{{ r.proofs|default:"—" }}</td>
 <td>{{ r.state }}{% if r.source_at %}<details><summary>원본</summary>{{ r.source_at|date:"Y-m-d H:i" }} · {{ r.bank_label }} · {{ r.group_label }} · {{ r.party_label }} · {{ r.evidence }}</details>{% endif %}</td>
-<td>{% if r.state == "등록 대기" %}<button type="button" class="btn btn-outline-primary btn-sm text-nowrap" data-copy="계정 {{ r.label }} / 그룹 {{ r.group }} / 거래처 {{ r.partner|default:'—' }} / {{ r.flow }} {{ r.amount|intcomma }}원 / 직접 연결 {{ r.proofs|default:'—' }}">복사</button>{% endif %}</td>
+<td style="min-width:185px">
+{% if checked_id == r.id %}<p class="text-primary">{{ notice }}</p>{% endif %}
+{% if mcp_enabled %}<form method="post" action="{% url 'tenant:finance_clobe_check' r.id %}">{% csrf_token %}<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="start" value="{{ start }}"><input type="hidden" name="end" value="{{ end }}"><input type="hidden" name="contract" value="{{ contract_filter }}"><button class="btn btn-sm btn-outline-primary">MCP 대조</button></form>{% endif %}
+<strong class="{% if r.memo_state == '일치' %}text-success{% elif r.proposed %}text-primary{% endif %}">{{ r.memo_state }}</strong>
+{% if r.read_at %}<small class="d-block">MCP 조회 {{ r.read_at|date:"m/d H:i" }}</small>{% endif %}
+{% if r.source_memo != None %}<details><summary>원문 비교</summary>
+<small class="d-block text-break" style="white-space:pre-wrap">{{ r.source_memo|default:"(빈 메모)" }}</small></details>{% endif %}
+{% if r.tag_only %}<div class="text-break">{{ r.tag_only }}</div><button type="button" class="btn btn-outline-secondary btn-sm" data-copy="{{ r.tag_only }}">태그만 복사</button>{% endif %}
+{% if r.proposed %}<div class="text-break" style="white-space:pre-wrap">{{ r.proposed }}</div>
+{% if r.memo_state != "일치" %}<button type="button" class="btn btn-outline-primary btn-sm mt-1" data-copy="{{ r.proposed }}">메모 복사</button>{% endif %}{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7">조회된 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}</div></div>
 <script defer src="{% static 'geoflow_ops/js/clobe.js' %}"></script>
