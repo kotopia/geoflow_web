@@ -8,6 +8,7 @@ on:
       - .github/workflows/phase4-workboard-production-deploy.yml
       - geoflow_ops/templates/geoflow_ops/finance/finance_import_popup_v2.html
       - scripts/ops/prepare_private_pg_client.sh
+      - scripts/ops/prepare_clobe.sh
       - control/management/commands/activate_saved_filters.py
       - control/management/commands/activate_company_overview.py
       - geoflow_ops/views_dashboard.py
@@ -215,6 +216,12 @@ jobs:
             set +e
             if [ "$rollback_needed" -eq 1 ]; then
               echo 'phase4_workboard_deploy_rollback_started=yes'
+              if [ "${clobe_installed:-}" = yes ]; then
+                sudo -n rm -f "/etc/systemd/system/$service.d/clobe.conf"
+                sudo -n systemctl daemon-reload
+                sudo -n mv -T /var/lib/geoflow-clobe "/var/lib/geoflow-clobe.failed.$policy_run_id"
+                sudo -n mv -T /opt/geoflow-clobe "/opt/geoflow-clobe.failed.$policy_run_id"
+              fi
               if [ -n "${company_env_backup:-}" ] && [ -f "$company_env_backup" ]; then
                 cp -p "$company_env_backup" "$repo/.env"
                 chmod "$company_env_mode" "$repo/.env"
@@ -395,6 +402,11 @@ jobs:
           "$python" "$repo/manage.py" activate_finance_settlement --apply --backup-dir "$finance_backup"
           "$python" "$repo/manage.py" collectstatic --noinput
 
+          clobe_setup=scripts/ops/prepare_clobe.sh
+          if ! git -C "$repo" cat-file -e "$previous_sha:$clobe_setup" 2>/dev/null && [ -f "$repo/$clobe_setup" ]; then
+            bash "$repo/$clobe_setup"
+            clobe_installed=yes
+          fi
           sudo -n systemctl restart "$service"
 
           ready=no

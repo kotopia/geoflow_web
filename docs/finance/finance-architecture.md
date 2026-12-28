@@ -567,3 +567,17 @@ Finance 구축 과정의 주요 migration은 다음과 같다.
 - 파이낸스 → 클로브 → 계정 연결에서 편집 권한이 있는 사용자가 점검한다. 설정 누락 시 실행 파일, 전용 프로필, 회사 연결 중 필요한 항목을 표시한다. 회사만 연결한 경우 accounts는 빈 객체로 두고 계정부터 조회한다. 중복된 원격 계좌 ID는 허용하지 않는다.
 - POST `/finance/clobe/diagnose/`는 별도 Codex 프로세스 두 개에서 차례로 회사 ID와 사업자번호를 확인한다. 첫 실행에서 get_labels의 CATEGORY 페이지를 모두 읽어 기본 계정을 표시한다. 회사 하위 계정은 건수만 표시한다. 두 번째 실행에서는 설정된 계좌 중 최근 클로브 엑셀 거래 한 건을 대조한다. 일치 결과는 표본 한 건에 한정하며 장기 OAuth 갱신 여부는 별도로 확인한다.
 - `geoflow_ops/services/clobe_mcp.py`의 조회 결과는 현재 화면의 선택 목록에만 사용한다. 기존 매핑은 저장 버튼으로만 변경된다. 대조 시 별도 DB 기록이나 클로브 쓰기 없음. 오류 메시지는 중단 단계만 제공한다. 모의 프로세스 및 브라우저 검증 완료. 실제 운영 인증과 응답 형식, 전체 계좌 연결, 예약 실행은 검증 전이다.
+
+#### 운영 서버 전용 CLI 준비
+
+- 보호된 production 배포에서 `scripts/ops/prepare_clobe.sh`가 처음 추가된 경우에만 실행한다. 기존 설치 경로나 설정이 있으면 중단한다. 공식 Codex 0.180.0 Linux 아카이브를 릴리스 SHA-256 및 버전과 대조하고 서비스 계정으로 MCP 설정 로드를 확인한다. 서비스 재시작 후 배포 실패 시 새 drop-in을 제거하고 신규 디렉터리를 격리한다.
+- `/opt/geoflow-clobe/codex`와 `/var/lib/geoflow-clobe`는 전용 경로다. 읽기 도구 5개만 허용한다. 설치 성공은 OAuth 성공을 의미하지 않는다. OAuth는 배포 로그에서 실행하지 않는다.
+- 운영자가 로컬에서 SSH 접속 시 `-L 127.0.0.1:52768:127.0.0.1:52768 -o ExitOnForwardFailure=yes`를 사용하고 서버에서 아래 명령을 실행한다. 브라우저에서 본인이 직접 승인한다. 인증 URL과 토큰은 공유하지 않는다.
+
+```bash
+cd /
+u=$(systemctl show geoflow-stabilized.service -p User --value)
+test -n "$u" && sudo -u "$u" env -i PATH=/usr/bin:/bin HOME=/var/lib/geoflow-clobe CODEX_HOME=/var/lib/geoflow-clobe /opt/geoflow-clobe/codex mcp login clobe
+```
+
+- 인증 후 운영자가 확인한 회사 ID와 계좌만 기존 GEOFLOW_CLOBE_BINDINGS에 지정한다. 파이낸스의 회사별 연결 점검에서 인증 2회, 계정 수, 거래 대조 결과를 각각 확인한다. 자동 전송 및 예약 실행은 비활성 상태를 유지한다.
