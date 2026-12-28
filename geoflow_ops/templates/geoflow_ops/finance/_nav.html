@@ -6,5 +6,6 @@
 <a {% if finance_section == 'invoices' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_invoices' %}">세금계산서</a>
 <a {% if finance_section == 'ledger' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_ledger' %}">입출금대장</a>
 <a {% if finance_section == 'settings' %}aria-current="page"{% endif %} href="{% url 'tenant:finance_settings' %}">계좌·카드</a>
+<a {% if finance_section == "clobe" %}aria-current="page"{% endif %} href="{% url "tenant:finance_clobe" %}">클로브</a>
 <a href="{% url 'tenant:finance_trash' %}">삭제함</a>
 </nav>
