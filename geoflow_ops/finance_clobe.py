@@ -577,7 +577,11 @@ def clobe_finance(request):
             )
             last = cur.fetchone()
             if last:
-                ctx.update(sync_at=last[0], sync=json.loads(last[1]))
+                ctx.update(
+                    sync_at=last[0],
+                    sync_stamp=last[0].isoformat(),
+                    sync=json.loads(last[1]),
+                )
         ctx["setup"] = clobe_mcp.readiness(config)
     types = codes(alias)
     categories = [c for c in category_rules(alias) if c["active"]]
@@ -595,6 +599,32 @@ def clobe_finance(request):
             if org != request.POST.get("org"):
                 raise ValueError("귀속회사가 변경되었습니다.")
             action = request.POST.get("action")
+            if action == "retry" and ctx["editable"]:
+                from .services.clobe_recovery import retry_one
+
+                try:
+                    retry_one(
+                        alias,
+                        org,
+                        biz,
+                        request.POST.get("ticket"),
+                        request.POST.get("stamp"),
+                    )
+                except (
+                    clobe_mcp.Unavailable,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                ):
+                    raise ValueError(
+                        "재처리를 보류했습니다. 계좌와 클로브 원본 연결 상태를 확인하세요."
+                    ) from None
+                messages.success(
+                    request,
+                    "선택한 원본을 재처리했습니다. 전체 집계는 다음 자동 수집 시 갱신됩니다.",
+                )
+                return redirect(request.path + "?tab=map&org=" + org)
             if action == "map":
                 map_labels(alias, org, categories, request.POST)
                 messages.success(request, "회사별 계정 연결을 저장했습니다.")

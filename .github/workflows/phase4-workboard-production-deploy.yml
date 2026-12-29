@@ -11,6 +11,7 @@ on:
       - scripts/ops/prepare_clobe.sh
       - scripts/ops/activate_clobe_sync.sh
       - geoflow_ops/services/clobe_audit.py
+      - geoflow_ops/services/clobe_recovery.py
       - geoflow_ops/static/geoflow_ops/js/clobe.js
       - geoflow_ops/templates/geoflow_ops/finance/clobe.html
       - control/management/commands/activate_saved_filters.py
@@ -439,8 +440,8 @@ jobs:
           sync_setup=scripts/ops/activate_clobe_sync.sh
           if ! git -C "$repo" cat-file -e "$previous_sha:$sync_setup" 2>/dev/null && [ -f "$repo/$sync_setup" ]; then
             (cd "$repo" && bash "$sync_setup")
-          elif [ -f "$repo/geoflow_ops/services/clobe_audit.py" ] && ! git -C "$repo" cat-file -e "$previous_sha:geoflow_ops/services/clobe_audit.py" 2>/dev/null; then
-            # First audit rollout only. Reuse the production timer's single approved scope.
+          elif [ -f "$repo/geoflow_ops/services/clobe_recovery.py" ] && ! git -C "$repo" cat-file -e "$previous_sha:geoflow_ops/services/clobe_recovery.py" 2>/dev/null; then
+            # First recovery rollout only. Reuse the production timer's single approved scope.
             if sudo -n systemctl is-active --quiet geoflow-clobe-sync.timer && sudo -n systemctl start geoflow-clobe-sync.service; then
               echo clobe_reconciliation=complete
             else

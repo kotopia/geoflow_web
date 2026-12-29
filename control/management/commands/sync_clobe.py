@@ -6,7 +6,13 @@ import json
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
 from .activate_finance_settlement import registered_tenants
-from geoflow_ops.services import clobe, clobe_mcp, clobe_pull, clobe_post
+from geoflow_ops.services import (
+    clobe,
+    clobe_mcp,
+    clobe_pull,
+    clobe_post,
+    clobe_recovery,
+)
 
 
 def target(scope):
@@ -36,8 +42,18 @@ def run(alias, org, biz, first, last, apply):
             expected = (config or {}).get("company") or (previous and previous[0])
             with clobe_mcp.session(timeout=480) as query:
                 company, records = clobe_pull.fetch(query, biz, first, last, expected)
+                prior = clobe_recovery.history(query, company, records, first)
             return clobe_post.post(
-                alias, org, biz, company, records, first, last, apply=apply
+                alias,
+                org,
+                biz,
+                company,
+                records,
+                first,
+                last,
+                apply=apply,
+                prior=prior,
+                register=True,
             )
         finally:
             cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", ["clobe:" + org])
