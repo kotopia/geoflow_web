@@ -89,6 +89,10 @@ def read_book(file, bank):
 
 def parse(file, bank, org, biz, accounts):
     data, stamp = read_book(file, bank)
+    return parse_rows(data, stamp, bank, org, biz, accounts)
+
+
+def parse_rows(data, stamp, bank, org, biz, accounts):
     result = []
     for line, r in enumerate(data, 2):
 

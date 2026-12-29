@@ -1,0 +1,16 @@
+[Unit]
+Description=GeoFlow one-company Clobe import
+After=network-online.target geoflow-stabilized.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@ROOT@
+Environment=GEOFLOW_CLOBE_CLI=/opt/geoflow-clobe/codex
+Environment=GEOFLOW_CLOBE_HOME=/var/lib/geoflow-clobe
+EnvironmentFile=/etc/geoflow-clobe-sync.conf
+ExecStart=@ROOT@/.venv/bin/python manage.py sync_clobe --scope ${GEOFLOW_CLOBE_SCOPE} --since ${GEOFLOW_CLOBE_SINCE} --apply
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=12min

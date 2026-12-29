@@ -1,0 +1,10 @@
+[Unit]
+Description=GeoFlow daily Clobe reconciliation
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 Asia/Seoul
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

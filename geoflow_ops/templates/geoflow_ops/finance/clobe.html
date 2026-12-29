@@ -13,6 +13,15 @@
 {% if editable %}<li><a class="nav-link {% if tab == 'import' %}active{% endif %}" href="?tab=import&org={{ org }}">엑셀 대조</a></li>{% endif %}
 </ul>
 <div class="card"><div class="card-body">
+{% if sync_at %}
+<div class="border rounded px-3 py-2 mb-3">
+<strong>최근 자동 수집</strong> <span class="text-muted">{{ sync_at|date:"Y-m-d H:i" }} · {{ sync.start }} ~ {{ sync.end }}</span>
+<div class="mt-1">신규 입출금 {{ sync.bank }}건 · 세금계산서 {{ sync.invoice }}건 · 기존 자료 {{ sync.existing }}건 · 신규 정산 연결 {{ sync.links }}건
+{% if sync.review %}<details class="mt-1"><summary class="text-warning">검토 필요 {{ sync.review }}건</summary>
+<div class="small">계좌·원본 확인 {{ sync.source|default:0 }}건 · 중복 또는 변경 의심 {{ sync.duplicates|default:0 }}건 · 정산 검토 {{ sync.settlements|default:0 }}건</div>
+<div class="small text-muted">등록 계좌와 원본을 확인하세요. 기존 자료의 귀속과 수동 정산은 유지됩니다.</div></details>{% endif %}</div>
+</div>
+{% endif %}
 {% if problem %}<div class="alert alert-warning p-2">{{ problem }}</div>{% endif %}
 {% if tab == 'map' %}
 {% include "geoflow_ops/finance/_clobe_status.html" %}

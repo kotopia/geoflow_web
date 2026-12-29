@@ -18,6 +18,7 @@ TOOLS = ("webgisapp", "0064_ledger_tools")
 BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
+SYNC = ("webgisapp", "0084_clobe_sync")
 MEMOS = ("webgisapp", "0082_clobe_memos")
 CLOBE = ("webgisapp", "0080_clobe_review")
 GROUPS = ("webgisapp", "0078_contract_settlement")
@@ -146,6 +147,12 @@ def verify_direct(connection):
     verify_ledger(connection)
 
 
+def verify_sync(connection):
+    with connection.cursor() as cur:
+        cur.execute("SELECT org_id,company_id,report,checked_at FROM fin.clobe_sync LIMIT 0")
+        cur.execute("SELECT org_id,kind,remote_key,local_id,fingerprint FROM fin.clobe_sources LIMIT 0")
+
+
 def verify_memos(connection):
     with connection.cursor() as cur:
         cur.execute("SELECT source_memo FROM fin.clobe_observations LIMIT 0")
@@ -211,6 +218,8 @@ class Command(BaseCommand):
             self.activate(tenants, CLOBE, verify_clobe, options)
         if all(CLOBE in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
             self.activate(tenants, MEMOS, verify_memos, options)
+        if all(MEMOS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+            self.activate(tenants, SYNC, verify_sync, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

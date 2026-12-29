@@ -141,6 +141,64 @@ def session(timeout=20):
             proc.stdin.close()
 
 
+def records(data, *aliases):
+    for key in ("content", *aliases):
+        if key in data:
+            values = data[key]
+            if isinstance(values, list) and all(isinstance(x, dict) for x in values):
+                return values
+            break
+    raise Unavailable
+
+
+def pages(query, company, start, end, kind=None, **filters):
+    bank = kind is None
+    args = dict(
+        companyId=company,
+        startDate=str(start),
+        endDate=str(end),
+        size=100,
+        compact=False,
+        **filters,
+    )
+    if not bank:
+        args["type"] = kind
+    cursors = set()
+    total = None
+    count = 0
+    for page in range(500):
+        if bank:
+            data = query("get_labeled_transactions", args.copy())
+            items = records(data, "transactions", "items")
+        else:
+            data = query("get_tax_invoices", dict(args, page=page))
+            items = records(data, "taxInvoices", "items", "invoices")
+            if data.get("page", page) != page:
+                raise Unavailable
+        if "content" in data and type(data.get("hasNext")) is not bool:
+            raise Unavailable
+        if "totalElements" in data:
+            if total is None:
+                total = data["totalElements"]
+            if type(total) is not int or total != data["totalElements"]:
+                raise Unavailable
+        count += len(items)
+        yield from items
+        cursor = data.get("nextCursor")
+        if not data.get("hasNext", bool(cursor)):
+            if total is not None and count != total:
+                raise Unavailable
+            return
+        if not items:
+            raise Unavailable
+        if bank:
+            if not cursor or cursor in cursors:
+                raise Unavailable
+            cursors.add(cursor)
+            args["cursor"] = cursor
+    raise Unavailable
+
+
 def bank_match(query, config, source):
     company = config["company"]
     account = config["accounts"].get(source["aid"])
@@ -148,46 +206,30 @@ def bank_match(query, config, source):
         raise Unavailable
     verify_company(query, company, source["biz"])
     day = str(source["day"])
-    cursor = None
     found = []
-    for _ in range(10):
-        args = dict(
-            companyId=company,
-            accountId=account,
-            startDate=day,
-            endDate=day,
-            size=100,
-            compact=False,
-        )
-        if cursor:
-            args["cursor"] = cursor
-        data = query("get_labeled_transactions", args)
-        for item in data.get("transactions", data.get("items", [])):
-            if item["accountId"] != account:
-                continue
-            dt = datetime.fromisoformat(item["transactionAt"])
-            if dt.tzinfo:
-                dt = dt.astimezone(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
-            plus, minus = money(item["inAmount"]), money(item["outAmount"])
-            if str(dt.date()) != day or (plus, minus) != source["amounts"]:
-                continue
-            if (
-                key(
-                    source["org"],
-                    "bank",
-                    source["aid"],
-                    str(dt),
-                    plus,
-                    minus,
-                    money(item["afterBalance"]),
-                )
-                == source["fp"]
-            ):
-                found.append(item)
-        cursor = data.get("nextCursor")
-        if not cursor:
-            break
-    if cursor or len(found) != 1:
+    for item in pages(query, company, day, day, accountId=account):
+        if item["accountId"] != account:
+            continue
+        dt = datetime.fromisoformat(item["transactionAt"])
+        if dt.tzinfo:
+            dt = dt.astimezone(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+        plus, minus = money(item["inAmount"]), money(item["outAmount"])
+        if str(dt.date()) != day or (plus, minus) != source["amounts"]:
+            continue
+        if (
+            key(
+                source["org"],
+                "bank",
+                source["aid"],
+                str(dt),
+                plus,
+                minus,
+                money(item["afterBalance"]),
+            )
+            == source["fp"]
+        ):
+            found.append(item)
+    if len(found) != 1:
         raise Unavailable
     hit = found[0]
     if (
@@ -211,20 +253,9 @@ def preview_link(query, company, hit, invoice):
     if not invoice["approval"] or amount <= 0 or money(hit["labelAmount"]) != amount:
         raise Unavailable
     day = str(invoice["day"])
-    data = query(
-        "get_tax_invoices",
-        dict(
-            companyId=company,
-            type=invoice["kind"],
-            startDate=day,
-            endDate=day,
-            compact=False,
-        ),
-    )
-    # Never infer a remote invoice identifier from a similar name or total.
     matches = [
         x
-        for x in data.get("taxInvoices", data.get("items", data.get("invoices", [])))
+        for x in pages(query, company, day, day, invoice["kind"])
         if x["id"] == invoice["approval"]
         and x["type"] == invoice["kind"]
         and money(x["totalAmount"]) == amount
