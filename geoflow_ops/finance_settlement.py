@@ -228,7 +228,7 @@ def direct_recommendation(row):
     )
 
 
-def save_direct(cur, alias, kind, pk, post):
+def save_direct(cur, alias, kind, pk, post, *, propagate=True):
     """Always lock invoice first, including when the user opened the bank row."""
     other = UUID(post["candidate"].removeprefix("direct:"))
     invoice_id, bank_id = (pk, other) if kind == "invoice" else (other, pk)
@@ -259,7 +259,8 @@ def save_direct(cur, alias, kind, pk, post):
         billed, paid = cur.fetchone()
         if value > min(invoice["amount"] - billed, bank["amount"] - paid):
             raise ValueError("계산서 또는 입출금의 직접 연결 가능 금액을 초과했습니다.")
-        sync_direct(cur, alias, invoice, bank, post)
+        if propagate:
+            sync_direct(cur, alias, invoice, bank, post)
         cur.execute("""INSERT INTO fin.invoice_bank_links(invoice_id,transaction_id,amount)
                        VALUES(%s,%s,%s) ON CONFLICT(invoice_id,transaction_id)
                        DO UPDATE SET amount=EXCLUDED.amount""", [invoice_id, bank_id, value])

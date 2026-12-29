@@ -1,5 +1,6 @@
 """Review Clobe exports against the tenant ledger. No remote write is implied."""
 
+import json
 from collections import defaultdict
 from copy import copy
 from datetime import date, timedelta
@@ -29,6 +30,30 @@ from .services.ledger_reporting import category_rules
 from .views_finance import _semantic_code
 
 SESSION = "finance_clobe_review"
+
+
+def effective_binding(alias, org):
+    config = clobe_mcp.binding(alias, org)
+    if config or not org:
+        return config
+    with connections[alias].cursor() as cur:
+        cur.execute("SELECT company_id FROM fin.clobe_sync WHERE org_id=%s", [org])
+        row = cur.fetchone()
+        if not row:
+            return None
+        cur.execute(
+            """SELECT DISTINCT t.account_id::text, s.account_id
+           FROM fin.clobe_bank_snapshot s JOIN fin.transactions t ON t.id=s.transaction_id
+           JOIN fin.accounts a ON a.id=t.account_id AND a.my_org_unit_id=t.my_org_unit_id
+           WHERE s.org_id=%s AND s.company_id=%s AND t.my_org_unit_id=s.org_id
+           AND a.active AND NOT a.is_deleted AND NOT t.is_deleted""",
+            [org, row[0]],
+        )
+        pairs = cur.fetchall()
+        accounts = dict(pairs)
+        if len(accounts) != len(pairs) or len(set(accounts.values())) != len(pairs):
+            accounts = {}
+        return dict(company=row[0], accounts=accounts)
 
 
 def codes(alias):
@@ -543,8 +568,16 @@ def clobe_finance(request):
     if not org:
         return render(request, template, ctx)
     biz = clobe.digits(company["biz_no"])
-    config = clobe_mcp.binding(alias, org)
+    config = effective_binding(alias, org)
     if ctx["editable"]:
+        with connections[alias].cursor() as cur:
+            cur.execute(
+                "SELECT checked_at,report::text FROM fin.clobe_sync WHERE org_id=%s",
+                [org],
+            )
+            last = cur.fetchone()
+            if last:
+                ctx.update(sync_at=last[0], sync=json.loads(last[1]))
         ctx["setup"] = clobe_mcp.readiness(config)
     types = codes(alias)
     categories = [c for c in category_rules(alias) if c["active"]]
@@ -643,8 +676,8 @@ def check_sample(alias, org, config, biz, types):
             """SELECT t.account_id::text,t.transaction_date,t.transaction_type,t.amount,t.import_fingerprint
             FROM fin.transactions t JOIN fin.accounts a ON a.id=t.account_id AND a.my_org_unit_id=t.my_org_unit_id
             WHERE t.my_org_unit_id=%s AND t.account_id::text=ANY(%s) AND a.active AND NOT a.is_deleted
-            AND NOT t.is_deleted AND t.import_fingerprint IS NOT NULL AND EXISTS(
-            SELECT 1 FROM fin.clobe_observations o WHERE o.org_id=t.my_org_unit_id AND o.transaction_id=t.id)
+            AND NOT t.is_deleted AND t.import_fingerprint IS NOT NULL AND (t.source_type='clobe' OR EXISTS(
+            SELECT 1 FROM fin.clobe_observations o WHERE o.org_id=t.my_org_unit_id AND o.transaction_id=t.id))
             ORDER BY t.transaction_date DESC,t.id LIMIT 1""",
             [org, list(config["accounts"])],
         )
@@ -668,7 +701,7 @@ def check_sample(alias, org, config, biz, types):
 def check_clobe(request, record_id):
     alias = require_finance_access(request, write=True)
     org = _selected_org(request, _choices(alias)[0])
-    config = clobe_mcp.binding(alias, org)
+    config = effective_binding(alias, org)
     if not org or request.POST.get("org") != org or not config:
         return HttpResponse("회사별 클로브 연결을 확인하세요.", status=403)
     types = codes(alias)
@@ -721,27 +754,7 @@ def check_clobe(request, record_id):
             )
             if not cur.fetchone():
                 raise clobe_mcp.Unavailable
-            cur.execute(
-                """INSERT INTO fin.clobe_bank_snapshot AS s
-                (org_id,transaction_id,company_id,account_id,bank_id,label_id,category_id,is_unclassified,source_memo)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT(org_id,transaction_id) DO UPDATE SET source_memo=excluded.source_memo,
-                label_id=excluded.label_id,category_id=excluded.category_id,is_unclassified=excluded.is_unclassified,read_at=clock_timestamp()
-                WHERE (s.company_id,s.account_id,s.bank_id)=(excluded.company_id,excluded.account_id,excluded.bank_id)""",
-                [
-                    org,
-                    record_id,
-                    config["company"],
-                    hit["accountId"],
-                    hit["transactionId"],
-                    hit.get("labelId"),
-                    hit.get("categoryId"),
-                    hit.get("isUnclassified"),
-                    hit["memo"] or "",
-                ],
-            )
-            if not cur.rowcount:
-                raise clobe_mcp.Unavailable
+            save_snapshot(cur, org, record_id, config, hit)
     except (
         clobe_mcp.Unavailable,
         OSError,
@@ -782,7 +795,7 @@ def diagnose_clobe(request):
     org = _selected_org(request, units)
     if not org or org != request.POST.get("org"):
         return HttpResponse("귀속회사를 다시 확인하세요.", status=403)
-    config = clobe_mcp.binding(alias, org)
+    config = effective_binding(alias, org)
     if clobe_mcp.readiness(config):
         return HttpResponse("클로브 연결 설정을 확인하세요.", status=409)
     company = next(u for u in units if u["id"] == org)
@@ -799,3 +812,27 @@ def diagnose_clobe(request):
             groups=report["groups"] or clobe.ACCOUNT_GROUPS,
         ),
     )
+
+
+def save_snapshot(cur, org, record_id, config, hit):
+    cur.execute(
+        """INSERT INTO fin.clobe_bank_snapshot AS s
+        (org_id,transaction_id,company_id,account_id,bank_id,label_id,category_id,is_unclassified,source_memo)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(org_id,transaction_id) DO UPDATE SET source_memo=excluded.source_memo,
+        label_id=excluded.label_id,category_id=excluded.category_id,is_unclassified=excluded.is_unclassified,read_at=clock_timestamp()
+        WHERE (s.company_id,s.account_id,s.bank_id)=(excluded.company_id,excluded.account_id,excluded.bank_id)""",
+        [
+            org,
+            record_id,
+            config["company"],
+            hit["accountId"],
+            hit["transactionId"],
+            hit.get("labelId"),
+            hit.get("categoryId"),
+            hit.get("isUnclassified"),
+            hit.get("memo") or "",
+        ],
+    )
+    if not cur.rowcount:
+        raise clobe_mcp.Unavailable

@@ -9,6 +9,7 @@ on:
       - geoflow_ops/templates/geoflow_ops/finance/finance_import_popup_v2.html
       - scripts/ops/prepare_private_pg_client.sh
       - scripts/ops/prepare_clobe.sh
+      - scripts/ops/activate_clobe_sync.sh
       - control/management/commands/activate_saved_filters.py
       - control/management/commands/activate_company_overview.py
       - geoflow_ops/views_dashboard.py
@@ -432,6 +433,10 @@ jobs:
             echo 'company_overview_production_activation_complete=yes'
           fi
           "$python" "$repo/manage.py" activate_company_workspace --verify
+          sync_setup=scripts/ops/activate_clobe_sync.sh
+          if ! git -C "$repo" cat-file -e "$previous_sha:$sync_setup" 2>/dev/null && [ -f "$repo/$sync_setup" ]; then
+            (cd "$repo" && bash "$sync_setup")
+          fi
           rollback_needed=0
           trap - EXIT
           echo "phase4_workboard_deploy_deployed_sha=$(git -C "$repo" rev-parse HEAD)"

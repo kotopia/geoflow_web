@@ -94,7 +94,7 @@ def _valid_partner(alias, partner_id):
         return bool(cur.fetchone())
 
 
-def _commit_preview(alias, preview, selected, request):
+def _commit_preview(alias, preview, selected, request, *, source='xlsx'):
     batch_id = str(uuid4())
     created = 0
     errors = {}
@@ -181,13 +181,13 @@ def _commit_preview(alias, preview, selected, request):
                             source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id,source_item_name,source_note
                         ) VALUES(
                             NULLIF(%s,'')::date,NULLIF(%s,'')::date,%s,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,
-                            %s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid,NULLIF(%s,''),%s
+                            %s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid,NULLIF(%s,''),%s
                         )
                         """,
                         [payload.get("written_date", ""), payload.get("issued_date", ""), payload.get("invoice_type", ""),
                          payload.get("partner_id", ""), payload.get("contract_id", ""), payload.get("project_id", ""), payload.get("my_org_unit_id", ""),
                          payload.get("supply_amount", "0"), payload.get("vat_amount", "0"), payload.get("total_amount", "0"),
-                         payload.get("approval_no", ""), payload.get("status", ""), "", _actor(request),
+                         payload.get("approval_no", ""), payload.get("status", ""), "", _actor(request), source,
                          payload.get("source_partner_name", ""), payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id,
                          payload.get("source_item_name", ""), payload.get("source_note", payload.get("memo", ""))],
                     )
@@ -199,13 +199,13 @@ def _commit_preview(alias, preview, selected, request):
                             office_common,category_code,evidence_type,memo,created_by,source_type,source_partner_name,source_partner_biz_no,import_fingerprint,import_batch_id
                         ) VALUES(
                             %s::date,%s,%s,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,''),NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,NULLIF(%s,'')::uuid,
-                            %s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,'xlsx',NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid
+                            %s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s::uuid
                         )
                         """,
                         [payload.get("transaction_date", ""), payload.get("transaction_type", ""), payload.get("amount", "0"),
                          payload.get("partner_id", ""), payload.get("account_id", ""), payload.get("description", ""), payload.get("contract_id", ""),
                          payload.get("project_id", ""), payload.get("my_org_unit_id", ""), office, payload.get("category_code", ""),
-                         payload.get("evidence_type", ""), payload.get("memo", ""), _actor(request), payload.get("source_partner_name", ""),
+                         payload.get("evidence_type", ""), payload.get("memo", ""), _actor(request), source, payload.get("source_partner_name", ""),
                          payload.get("source_partner_biz_no", ""), payload.get("fingerprint", ""), batch_id],
                     )
                     key = (org_id, payload["transaction_date"][:4])
