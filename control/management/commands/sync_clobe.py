@@ -62,5 +62,6 @@ class Command(BaseCommand):
         except Exception as exc:
             raise CommandError(f"clobe_{stage}_failed ({type(exc).__name__})") from None
         self.stdout.write(
-            ("applied " if opts["apply"] else "dry-run ") + json.dumps(report)
+            ("applied " if opts["apply"] else "dry-run ")
+            + json.dumps({k: v for k, v in report.items() if isinstance(v, int)})
         )

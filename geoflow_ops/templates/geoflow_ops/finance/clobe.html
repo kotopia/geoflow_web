@@ -19,7 +19,19 @@
 <div class="mt-1">신규 입출금 {{ sync.bank }}건 · 세금계산서 {{ sync.invoice }}건 · 기존 자료 {{ sync.existing }}건 · 신규 정산 연결 {{ sync.links }}건
 {% if sync.review %}<details class="mt-1"><summary class="text-warning">검토 필요 {{ sync.review }}건</summary>
 <div class="small">계좌·원본 확인 {{ sync.source|default:0 }}건 · 중복 또는 변경 의심 {{ sync.duplicates|default:0 }}건 · 정산 검토 {{ sync.settlements|default:0 }}건</div>
+{% for reason,n in sync.reasons.items %}<div class="small">{{ reason }} · {{ n }}건</div>{% endfor %}
 <div class="small text-muted">등록 계좌와 원본을 확인하세요. 기존 자료의 귀속과 수동 정산은 유지됩니다.</div></details>{% endif %}</div>
+{% if sync.comparison %}
+<details class="mt-1"><summary>클로브 원본과 장부 대조</summary>
+<div class="table-responsive"><table class="table table-sm text-end mb-1">
+<thead><tr><th class="text-start">구분</th><th>원본 건수 / 원</th><th>장부 일치 건수 / 원</th><th>차이 건수 / 원</th></tr></thead>
+<tbody>{% for line in sync.comparison %}<tr><th class="text-start">{{ line.name }}</th>
+<td>{{ line.count }} / {{ line.amount|intcomma }}</td><td>{{ line.saved }} / {{ line.total|intcomma }}</td>
+<td{% if line.gap or line.missing %} class="text-danger"{% endif %}>{{ line.missing }} / {{ line.gap|intcomma }}</td></tr>{% endfor %}</tbody></table></div>
+<small>같은 원본 ID 기준 · 분할 거래는 한 번만 합산 · 정산은 명세와 잔액이 일치한 연결만 반영</small>
+{% if sync.invalid %}<div class="text-danger">원본 집계 불확실 {{ sync.invalid }}건 · 전체 일치 여부 확인 필요</div>{% endif %}
+{% if sync.replayed %}<div>동일 원본 재처리 검증 · 추가 등록 0건</div>{% endif %}
+</details>{% endif %}
 </div>
 {% endif %}
 {% if problem %}<div class="alert alert-warning p-2">{{ problem }}</div>{% endif %}
@@ -88,6 +100,6 @@
 {% if r.memo_state != "일치" %}<button type="button" class="btn btn-outline-primary btn-sm mt-1" data-copy="{{ r.proposed }}">메모 복사</button>{% endif %}{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7">조회된 거래가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}</div></div>
-<script defer src="{% static 'geoflow_ops/js/clobe.js' %}?v=diagnose"></script>
+<script defer src="{% static 'geoflow_ops/js/clobe.js' %}?v=reconcile2"></script>
 {% endif %}
 {% endblock %}

@@ -118,3 +118,45 @@ class RemoteReadTests(SimpleTestCase):
         banks["3"][0]["labels"] = [dict(linkedTaxInvoiceId="different")]
         with self.assertRaises(ValueError):
             pull.pairs(invoice, banks)
+
+    def test_audit_grouping_and_partial_payment(self):
+        from .services.clobe_audit import totals
+
+        r = dict(accountId=1, transactionId=2, inAmount=70, outAmount=0)
+        inv = dict(id="i", totalAmount=100, matchedCount=1, unmappedAmount=30)
+        data, invalid = totals(
+            [("bank", r), ("bank", dict(r, labelId=3)), ("SALES", inv)]
+        )
+        self.assertEqual(invalid, 0)
+        self.assertEqual(data["in"], dict(count=1, amount=70))
+        self.assertEqual(data["links"], dict(count=1, amount=70))
+        self.assertEqual(totals([("bank", r), ("bank", dict(r, inAmount=80))])[1], 1)
+        self.assertEqual(totals([("PURCHASE", dict(inv, unmappedAmount=None))])[1], 1)
+
+    def test_split_labels_must_be_distinct_and_reconcile(self):
+        inv = dict(
+            raw=dict(
+                matchedCount=1,
+                unmappedAmount=0,
+                matchedTransactions=[dict(transactionId=5)],
+            ),
+            kind="SALES",
+            remote="i",
+            amount=100,
+            incoming=True,
+        )
+        labels = [
+            dict(labelId=i, linkedTaxInvoiceId="i", labelAmount=v)
+            for i, v in [(1, 60), (2, 40)]
+        ]
+        bank = dict(
+            remote="1/5",
+            raw=dict(accountId=1),
+            labels=labels,
+            incoming=True,
+            amount=100,
+        )
+        self.assertEqual(pull.pairs(inv, {"5": [bank]})[0][1], 100)
+        labels[1]["labelId"] = 1
+        with self.assertRaises(pull.Review):
+            pull.pairs(inv, {"5": [bank]})
