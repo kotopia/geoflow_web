@@ -116,7 +116,15 @@ def normalize(kind, r, org, biz, accounts):
     return item
 
 
-def hold(report, reason):
+class Review(ValueError):
+    """Only constant, non-identifying reasons may enter the company report."""
+
+
+def hold(report, reason, detail=""):
+    if detail:
+        reasons = report.setdefault("reasons", {})
+        reasons[detail] = reasons.get(detail, 0) + 1
+
     report["review"] += 1
     report[reason] += 1
 
@@ -127,7 +135,14 @@ def prepare(records, org, biz, accounts, first, last, report):
         try:
             item = normalize(kind, raw, org, biz, accounts)
             if item["warning"]:
-                hold(report, "source")
+                detail = item["warning"]
+                if kind == "bank":
+                    detail = (
+                        "등록 계좌 중복"
+                        if accounts.get(clobe.digits(raw.get("accountNumber")))
+                        else "활성 계좌번호 미일치"
+                    )
+                hold(report, "source", detail)
                 continue
             if (
                 not item["remote"]
@@ -136,7 +151,11 @@ def prepare(records, org, biz, accounts, first, last, report):
                 raise ValueError
             pending[kind, item["remote"]].append(item)
         except (TypeError, KeyError, ValueError, OverflowError):
-            hold(report, "source")
+            hold(
+                report,
+                "source",
+                "입출금 원본 형식" if kind == "bank" else "계산서 회사·일자·금액 형식",
+            )
     items = []
     for group in pending.values():
         first_item = group[0]
@@ -144,7 +163,7 @@ def prepare(records, org, biz, accounts, first, last, report):
             not first_item["bank"]
             or any(x["payload"] != first_item["payload"] for x in group)
         ):
-            hold(report, "source")
+            hold(report, "source", "원본 ID 중복 또는 분할 불일치")
             continue
         first_item["labels"] = [x["raw"] for x in group]
         items.append(first_item)
@@ -161,12 +180,19 @@ def pairs(invoice, banks):
     raw = invoice["raw"]
     matches = raw.get("matchedTransactions") or []
     count = raw.get("matchedCount")
+    if (
+        count is None
+        and not matches
+        and raw.get("unmappedAmount") is not None
+        and clobe.money(raw["unmappedAmount"]) == invoice["amount"]
+    ):
+        return []
     if count == 0 and not matches:
         if (
             raw.get("unmappedAmount") is not None
             and clobe.money(raw["unmappedAmount"]) != invoice["amount"]
         ):
-            raise ValueError
+            raise Review("연결 0건과 잔액 불일치")
         return []
     if (
         not isinstance(matches, list)
@@ -174,14 +200,14 @@ def pairs(invoice, banks):
         or len(matches) != count
         or raw.get("unmappedAmount") is None
     ):
-        raise ValueError
+        raise Review("정산 명세·건수·잔액 누락 또는 불일치")
     remaining = clobe.money(raw["unmappedAmount"])
     if not 0 <= remaining < invoice["amount"]:
-        raise ValueError
+        raise Review("계산서 미정산 잔액 범위")
     result = {}
     for match in matches:
         if not isinstance(match, dict):
-            raise ValueError
+            raise Review("정산 상세 형식")
         tid = match.get("transactionId", match.get("bankTransactionId"))
         candidates = [
             b
@@ -191,7 +217,15 @@ def pairs(invoice, banks):
             == str(b["raw"]["accountId"])
         ]
         if len(candidates) != 1:
-            raise ValueError
+            raise Review(
+                "정산 거래 ID 누락"
+                if not tid
+                else (
+                    "정산 거래 미수집"
+                    if not banks.get(str(tid))
+                    else "정산 방향·계좌 불일치 또는 중복"
+                )
+            )
         bank = candidates[0]
         labels = [
             l
@@ -200,7 +234,7 @@ def pairs(invoice, banks):
             and l.get("linkedTaxInvoiceType") in (None, invoice["kind"])
         ]
         if not labels and any(l.get("linkedTaxInvoiceId") for l in bank["labels"]):
-            raise ValueError
+            raise Review("입출금의 연결 계산서 불일치")
         amount = next(
             (
                 match[k]
@@ -209,18 +243,26 @@ def pairs(invoice, banks):
             ),
             None,
         )
-        if amount is None and len(labels) == 1:
-            amount = labels[0].get("labelAmount")
+        if labels and all(l.get("labelAmount") is not None for l in labels):
+            parts = [clobe.money(l["labelAmount"]) for l in labels]
+            if any(v <= 0 for v in parts) or (
+                len(parts) > 1
+                and (
+                    not all(l.get("labelId") for l in labels)
+                    or len({l["labelId"] for l in labels}) != len(parts)
+                )
+            ):
+                raise Review("분할 라벨 금액·ID 확인")
+            if amount is None:
+                amount = sum(parts)
+            if clobe.money(amount) != sum(parts):
+                raise Review("라벨 배분액 차이")
+        if amount is None:
+            raise Review("연결 금액 누락")
         value = clobe.money(amount)
-        if (
-            len(labels) == 1
-            and labels[0].get("labelAmount") is not None
-            and clobe.money(labels[0]["labelAmount"]) != value
-        ):
-            raise ValueError
         if not 0 < value <= bank["amount"] or bank["remote"] in result:
-            raise ValueError
+            raise Review("연결금액 범위 또는 거래 반복")
         result[bank["remote"]] = (bank, value)
     if sum(v for _, v in result.values()) != invoice["amount"] - remaining:
-        raise ValueError
+        raise Review("연결 합계와 잔액 불일치")
     return list(result.values())

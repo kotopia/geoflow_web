@@ -9,7 +9,7 @@ from django.http import Http404
 from ..finance_clobe import accounts_for, codes, inspect_records, save_snapshot
 from ..finance_import_views_v5 import _commit_preview
 from ..finance_settlement import save_direct, source_record
-from . import clobe, clobe_pull
+from . import clobe, clobe_pull, clobe_audit
 
 
 def remember(cur, org, kind, key, local, fp):
@@ -149,6 +149,7 @@ def reconcile(cur, alias, org, company, items, report):
             save_snapshot(cur, org, x["existing"], dict(company=company), hit)
             banks[str(hit["transactionId"])].append(x)
     report["existing"] = len(accepted) - report["bank"] - report["invoice"]
+    verified = {}
     old_links = {uid for (k, _), (uid, _) in known.items() if k == "link"}
     for inv in (x for x in accepted if not x["bank"]):
         try:
@@ -156,12 +157,16 @@ def reconcile(cur, alias, org, company, items, report):
                 links = clobe_pull.pairs(inv, banks)
                 if not links:
                     if inv["existing"] in old_links:
-                        clobe_pull.hold(report, "settlements")
+                        clobe_pull.hold(report, "settlements", "기존 연결 원본 해제")
                     continue
                 added = settle(cur, alias, org, inv, links, known)
+            verified[inv["existing"]] = (len(links), sum(v for _, v in links))
             report["links"] += added
+        except clobe_pull.Review as exc:
+            clobe_pull.hold(report, "settlements", str(exc))
         except (ValueError, TypeError, KeyError, AttributeError, Http404):
-            clobe_pull.hold(report, "settlements")
+            clobe_pull.hold(report, "settlements", "기존 정산·귀속 충돌 또는 금액 형식")
+    return accepted, types, verified
 
 
 def settle(cur, alias, org, inv, links, known):
@@ -245,7 +250,28 @@ def post(alias, org, biz, company, records, first, last, *, apply=False):
             """LOCK TABLE fin.tax_invoices,fin.transactions,fin.invoice_bank_links,
                        fin.allocations IN SHARE ROW EXCLUSIVE MODE"""
         )
-        reconcile(cur, alias, org, company, items, report)
+        accepted, types, verified = reconcile(cur, alias, org, company, items, report)
+        report["comparison"], report["invalid"] = clobe_audit.compare(
+            cur, org, records, accepted, types, verified
+        )
+        if apply and (report["bank"] or report["invoice"] or report["links"]):
+            # Replay the identical remote snapshot without committing a second write.
+            with transaction.atomic(using=alias):
+                again = Counter()
+                second = clobe_pull.prepare(
+                    records, org, biz, accounts_for(cur, org), first, last, again
+                )
+                replay, _, checks = reconcile(cur, alias, org, company, second, again)
+                if (
+                    any(again[k] for k in ("bank", "invoice", "links"))
+                    or {(x["kind"], x["remote"], x["existing"]) for x in accepted}
+                    != {(x["kind"], x["remote"], x["existing"]) for x in replay}
+                    or checks != verified
+                    or report["review"] != again["review"]
+                ):
+                    raise ValueError("unstable replay")
+                transaction.set_rollback(True, using=alias)
+            report["replayed"] = True
         cur.execute(
             "UPDATE fin.clobe_sync SET report=%s WHERE org_id=%s",
             [json.dumps(dict(report, start=str(first), end=str(last))), org],

@@ -6,7 +6,7 @@
 <small class="d-block text-muted">{{ setup|default:"새 프로세스에서 두 번 인증하고, 대조 가능한 거래가 있으면 최근 한 건을 확인합니다." }}</small></div>
 {% if not setup %}
 <form id="clobe-diagnose" method="post" action="{% url 'tenant:finance_clobe_diagnose' %}">{% csrf_token %}
-<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="action" value="diagnose">
+<input type="hidden" name="org" value="{{ org }}">
 <button class="btn btn-outline-primary btn-sm">연결 점검 · 계정 불러오기</button></form>
 {% endif %}</div>
 {% if report %}

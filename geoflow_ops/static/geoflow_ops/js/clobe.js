@@ -18,7 +18,7 @@
     button.disabled = true;
     button.textContent = "인증 및 계정 확인 중…";
     try {
-      const res = await fetch(check.action, {
+      const res = await fetch(check.getAttribute("action"), {
         method: "POST", body: new FormData(check), mode: "same-origin", redirect: "error"
       });
       if (!res.ok) throw new Error();
