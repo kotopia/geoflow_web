@@ -29,7 +29,7 @@
 | QGIS 로컬 cache | `cache/reuse.py`의 프로젝트 폴더와 `cache/snapshot.py`의 식별 비교는 UUID. 파일명·메타데이터·표시에는 이전 코드가 남을 수 있음 |
 | QField package | UUID project_id와 표시용 project_code를 함께 기록. 기존 오프라인 package 재생성/표시 갱신 검증 필요 |
 | Finance | 기존 거래 연결은 project_id. `finance_import_views._project`는 이름/코드로 검색하므로 이전 코드를 담은 외부 입력 파일의 호환성 확인 필요 |
-| 임시 계약 Sheets export | `scripts/integrations/temp_contract_sheet_sync.gs`에 프로젝트 ID·코드·이름·전체 프로젝트 열이 존재. 코드 변경 후 소비자/수식 영향은 운영 확인 필요 |
+| 계약 Sheets export (기존 URL 호환) | `scripts/integrations/temp_contract_sheet_sync.gs`에 프로젝트 ID·코드·이름·전체 프로젝트 열이 존재. 코드 변경 후 소비자/수식 영향은 운영 확인 필요 |
 
 저장소 밖 소비자가 코드를 영구 키로 사용하는지는 코드 검사만으로 확정하지 않는다. 운영 감사 및 사용자에게 변경 예정값을 보고하기 전에는 이름·코드를 수정하지 않는다. 외부 고정 식별자 여부에 대한 사용자 확인과 구현·검증 결과는 아래에 기록한다. 기존 외부 입력 파일과 오프라인 표시값의 운영 확인은 별도로 남긴다.
 
@@ -303,3 +303,11 @@ SearchBuilder의 안전한 ORM 변환을 별도 적용해야 한다. 기존 화�
 - 프로젝트명 입력은 단일 줄이다. SINGLE에서는 계약명을 서버에서 강제하며 계약 저장과 프로젝트 저장 모두 공통 서비스에서 동기화한다. MULTIPLE은 독립 이름을 입력한다. 프로젝트가 2개 이상일 때 SINGLE 전환은 계속 거절한다.
 - 별도 migration이나 기존 데이터 일괄 보정은 없다. 기존 중복 이름 데이터가 있으면 다음 저장 시 다른 이름을 입력해야 한다. 기존 업무 데이터·연결·권한은 유지한다.
 - 검증은 정책/권한 단위 검사, 격리 PostgreSQL 트랜잭션 검사, 실제 템플릿 기반 PC·모바일 브라우저 검사로 구분한다. 운영 반영 여부는 PR 및 배포 실행의 SHA로 별도 확인한다.
+
+
+## Google Sheets 계약정보 조회 연동
+
+- 2026-12-30 장애의 원인은 #263에서 임시 API 경로와 구현을 제거한 뒤 기존 Google Sheets가 계속 같은 경로를 호출한 것이다. #206·#211의 기존 `GeoFlow_계약정보` 소비자를 유지하기 위해 `GET /api/temp/contracts/`를 `geoflow_ops/contract_sheet_api.py`로 복구한다. `scripts/integrations/temp_contract_sheet_sync.gs`의 호출 주소·헤더·JSON 배열 계약은 유지한다. 실제 시트에 맞춘 열 구성을 변경하지 않는다.
+- 기본 비활성(404), `X-GeoFlow-Temp-Key` 인증 실패(403), 구성/조회 실패(503), GET 이외 거부(405). 성공 응답은 기존 계약·프로젝트 필드 25개를 보존하며 캐시하지 않는다. 인증된 기계 계정의 조회 범위는 기존 운영 환경에서 지정된 단일 활성 그룹 전체 계약이다. 브라우저 세션·요청 파라미터로 다른 그룹을 선택할 수 없다. `GroupDBConfig` 및 기존 credential resolver로 물리 DB를 검증하고, 중앙 DB fallback 없이 해당 테넌트의 계약·프로젝트만 READ ONLY 트랜잭션으로 조회한다.
+- 운영 설정 `TEMP_CONTRACT_LIST_API_ENABLED`, `TEMP_CONTRACT_LIST_GROUP_CODE`, `TEMP_CONTRACT_LIST_API_KEY`를 재사용한다. 키는 코드/로그/시트 셀에 저장하지 않는다. 기존 승인 범위를 확대하거나 새 키를 발급하지 않는다. 운영 설정이 없으면 비활성 상태를 유지하고 별도 확인한다. 변경에는 DB migration이나 데이터 변경이 필요 없다.
+- 회귀 테스트 `geoflow_ops.test_contract_sheet_api` 및 release route preflight에서 기존 경로, 인증·테넌트 차단, JSON 필드, 읽기 전용 조회를 검사한다. 운영 반영 후 기존 시트 메뉴에서 새로고침하여 실제 동기화를 확인한다. 운영 API 또는 시트 연동을 더 이상 사용하지 않을 때 관리자 승인 후 비활성화하고 소비자 확인 후 제거한다.
