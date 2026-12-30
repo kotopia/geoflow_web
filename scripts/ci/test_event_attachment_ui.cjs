@@ -34,10 +34,10 @@ for (const domain of ['contract', 'project']) {
   const start = html.indexOf('var events = (payload.events || [])');
   const end = html.indexOf('}).catch(function()', start);
   assert.ok(start >= 0 && end > start, path);
-  function node() {
-    return { children: [], textContent: '', appendChild(child) { this.children.push(child); },
+  function node(tagName) {
+    return { tagName, dataset: {}, children: [], textContent: '', appendChild(child) { this.children.push(child); },
       replaceChildren() { this.children = []; }, setAttribute() {}, addEventListener() {},
-      classList: { add() {}, remove() {} } };
+      classList: { add() {}, remove() {}, toggle() {} } };
   }
   const events = [
     {title: 'Late entry, earlier event', occurred_at: '2025-01-22', created_at: '2026-10-01T00:00:00Z'},
@@ -46,16 +46,32 @@ for (const domain of ['contract', 'project']) {
     {title: 'Completion', occurred_at: '2025-05-20'},
     {title: 'Invoice', occurred_at: '2026-05-20'}
   ];
+  events.forEach((ev, index) => { ev.stage = ['execution', 'contract', 'kickoff', 'complete', 'settlement'][index]; });
   events.reverse(); // API returns newest event date, then newest creation time first.
   const ctx = {payload: {events}, visibleList: node(), visibleEmpty: node(),
     document: {createElement: node}, stageLabels: {}, typeLabels: {}, window: {},
     formatContractEventDate: value => value, formatProjectEventDate: value => value};
   vm.createContext(ctx);
+  if (domain === 'contract') {
+    ctx.document.getElementById = id => ({contractTimelineList: ctx.visibleList, contractTimelineEmpty: ctx.visibleEmpty})[id];
+    vm.runInContext(html.slice(html.indexOf('  var selectedStages ='), html.indexOf('  if (filters)')), ctx);
+  }
   const render = '(function(){' + html.slice(start, end) + '})()';
   vm.runInContext(render, ctx);
-  const titles = () => ctx.visibleList.children.map(item => item.children[1].textContent);
+  const titles = () => ctx.visibleList.children.map(item => item.children.find(child => child.tagName === 'strong').textContent);
   assert.deepEqual(titles(), events.map(ev => ev.title), path);
   assert.deepEqual(titles(), ['Invoice', 'Completion', 'Kickoff', 'Contract', 'Late entry, earlier event']);
+  if (domain === 'contract') {
+    const visible = () => titles().filter((_, i) => !ctx.visibleList.children[i].hidden);
+    ctx.selectedStages = ['kickoff', 'execution'];
+    ctx.filterTimeline();
+    assert.deepEqual(visible(), ['Kickoff', 'Late entry, earlier event']);
+    vm.runInContext(render, ctx);
+    assert.deepEqual(visible(), ['Kickoff', 'Late entry, earlier event']);
+    ctx.selectedStages = [];
+    ctx.filterTimeline();
+    assert.deepEqual(visible(), events.map(ev => ev.title));
+  }
   events.find(ev => ev.title === 'Contract').updated_at = '2026-10-19T12:00:00Z';
   vm.runInContext(render, ctx);
   assert.deepEqual(titles(), events.map(ev => ev.title), path + ' after edit');
