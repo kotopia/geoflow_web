@@ -61,6 +61,9 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
 
+      - name: Verify contract and project timeline rendering before deployment
+        run: node scripts/ci/test_event_attachment_ui.cjs
+
       - name: Keep migration releases out of code-only deployment
         id: classify
         shell: bash
