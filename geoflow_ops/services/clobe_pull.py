@@ -112,6 +112,14 @@ def normalize(kind, r, org, biz, accounts):
     (item,) = clobe.parse_rows([row], "", bank, org, biz, accounts)
     if not bank and re.fullmatch(r"[0-9]{8}-?[0-9]{8}-?[a-zA-Z0-9]{8}", str(r["id"])):
         item["payload"]["approval_no"] = str(r["id"])
+    if (
+        not bank
+        and item["warning"] == "수정·음수 원본 검토"
+        and item["amount"] != 0
+        and str(r["id"]).strip()
+    ):
+        # Keep the signed original as a separate source, never reverse another row.
+        item["warning"] = ""
     item.update(remote=identity(kind, r), kind=kind, raw=r)
     return item
 
@@ -120,7 +128,43 @@ class Review(ValueError):
     """Only constant, non-identifying reasons may enter the company report."""
 
 
-def hold(report, reason, detail=""):
+def ticket(kind, raw):
+    return clobe.key(
+        kind,
+        raw.get("accountId"),
+        raw.get("transactionId") if kind == "bank" else raw.get("id"),
+    )
+
+
+def hold(report, reason, detail="", *, kind=None, raw=None):
+    if kind and raw:
+        try:
+            day = (
+                local_time(raw["transactionAt" if kind == "bank" else "reportingDate"])
+                .date()
+                .isoformat()
+            )
+            amount = clobe.money(
+                (clobe.money(raw.get("inAmount")) or raw.get("outAmount"))
+                if kind == "bank"
+                else raw["totalAmount"]
+            )
+            title = (
+                ("입금" if clobe.money(raw.get("inAmount")) else "출금")
+                if kind == "bank"
+                else ("매출" if kind == "SALES" else "매입")
+            )
+            report.setdefault("pending", []).append(
+                dict(
+                    day=day,
+                    title=title,
+                    amount=amount,
+                    reason=detail,
+                    token=ticket(kind, raw),
+                )
+            )
+        except (ValueError, TypeError, KeyError, OverflowError):
+            pass
     if detail:
         reasons = report.setdefault("reasons", {})
         reasons[detail] = reasons.get(detail, 0) + 1
@@ -142,7 +186,7 @@ def prepare(records, org, biz, accounts, first, last, report):
                         if accounts.get(clobe.digits(raw.get("accountNumber")))
                         else "활성 계좌번호 미일치"
                     )
-                hold(report, "source", detail)
+                hold(report, "source", detail, kind=kind, raw=raw)
                 continue
             if (
                 not item["remote"]
@@ -155,6 +199,8 @@ def prepare(records, org, biz, accounts, first, last, report):
                 report,
                 "source",
                 "입출금 원본 형식" if kind == "bank" else "계산서 회사·일자·금액 형식",
+                kind=kind,
+                raw=raw,
             )
     items = []
     for group in pending.values():
@@ -163,7 +209,13 @@ def prepare(records, org, biz, accounts, first, last, report):
             not first_item["bank"]
             or any(x["payload"] != first_item["payload"] for x in group)
         ):
-            hold(report, "source", "원본 ID 중복 또는 분할 불일치")
+            hold(
+                report,
+                "source",
+                "원본 ID 중복 또는 분할 불일치",
+                kind=first_item["kind"],
+                raw=first_item["raw"],
+            )
             continue
         first_item["labels"] = [x["raw"] for x in group]
         items.append(first_item)
@@ -173,6 +225,11 @@ def prepare(records, org, biz, accounts, first, last, report):
         if freq[item["payload"]["fingerprint"]] > 1:
             item["warning"] = "동일 지문"
     return items
+
+
+def allocation(value, incoming):
+    n = clobe.money(value)
+    return n if incoming else abs(n)
 
 
 def pairs(invoice, banks):
@@ -188,6 +245,11 @@ def pairs(invoice, banks):
     ):
         return []
     if count == 0 and not matches:
+        if invoice["amount"] < 0 and clobe.money(raw.get("unmappedAmount")) in (
+            invoice["amount"],
+            0,
+        ):
+            return []
         if (
             raw.get("unmappedAmount") is not None
             and clobe.money(raw["unmappedAmount"]) != invoice["amount"]
@@ -208,7 +270,7 @@ def pairs(invoice, banks):
     for match in matches:
         if not isinstance(match, dict):
             raise Review("정산 상세 형식")
-        tid = match.get("transactionId", match.get("bankTransactionId"))
+        tid = match.get("transactionId") or match.get("bankTransactionId")
         candidates = [
             b
             for b in banks.get(str(tid), [])
@@ -243,8 +305,14 @@ def pairs(invoice, banks):
             ),
             None,
         )
+        if len(labels) > 1 and not all(
+            l.get("labelAmount") is not None for l in labels
+        ):
+            raise Review("분할 라벨 금액 누락")
         if labels and all(l.get("labelAmount") is not None for l in labels):
-            parts = [clobe.money(l["labelAmount"]) for l in labels]
+            if len({clobe.money(l["labelAmount"]) < 0 for l in labels}) > 1:
+                raise Review("분할 라벨 부호 혼재")
+            parts = [allocation(l["labelAmount"], invoice["incoming"]) for l in labels]
             if any(v <= 0 for v in parts) or (
                 len(parts) > 1
                 and (
@@ -255,11 +323,11 @@ def pairs(invoice, banks):
                 raise Review("분할 라벨 금액·ID 확인")
             if amount is None:
                 amount = sum(parts)
-            if clobe.money(amount) != sum(parts):
+            if allocation(amount, invoice["incoming"]) != sum(parts):
                 raise Review("라벨 배분액 차이")
         if amount is None:
             raise Review("연결 금액 누락")
-        value = clobe.money(amount)
+        value = allocation(amount, invoice["incoming"])
         if not 0 < value <= bank["amount"] or bank["remote"] in result:
             raise Review("연결금액 범위 또는 거래 반복")
         result[bank["remote"]] = (bank, value)

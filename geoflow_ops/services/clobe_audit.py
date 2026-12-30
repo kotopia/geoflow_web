@@ -52,6 +52,8 @@ def totals(records):
                 if type(count) != int or count < 0 or (count and left is None):
                     raise ValueError
                 mapped = amount - clobe.money(left) if left is not None else 0
+                if not count and amount < 0 and mapped == amount:
+                    mapped = 0
                 if (not count and mapped) or (count and not 0 < mapped <= amount):
                     raise ValueError
                 amounts["links"]["count"] += count

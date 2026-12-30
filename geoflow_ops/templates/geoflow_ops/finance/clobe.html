@@ -20,7 +20,17 @@
 {% if sync.review %}<details class="mt-1"><summary class="text-warning">검토 필요 {{ sync.review }}건</summary>
 <div class="small">계좌·원본 확인 {{ sync.source|default:0 }}건 · 중복 또는 변경 의심 {{ sync.duplicates|default:0 }}건 · 정산 검토 {{ sync.settlements|default:0 }}건</div>
 {% for reason,n in sync.reasons.items %}<div class="small">{{ reason }} · {{ n }}건</div>{% endfor %}
-<div class="small text-muted">등록 계좌와 원본을 확인하세요. 기존 자료의 귀속과 수동 정산은 유지됩니다.</div></details>{% endif %}</div>
+<div class="small text-muted">등록 계좌와 원본을 확인하세요. 기존 자료의 귀속과 수동 정산은 유지됩니다.</div>
+{% if sync.pending %}<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>일자</th><th>구분</th><th>금액</th><th>보류 사유</th><th>원본 및 연결 거래</th></tr></thead>
+<tbody>{% for item in sync.pending %}<tr><td>{{ item.day }}</td><td>{{ item.title }}</td><td>{{ item.amount|intcomma }}</td><td>{{ item.reason }}</td>
+<td>{% if item.done %}재처리 완료{% else %}<form method="post">{% csrf_token %}
+<input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="stamp" value="{{ sync_stamp }}"><input type="hidden" name="ticket" value="{{ item.token }}">
+<button class="btn btn-sm btn-outline-primary" name="action" value="retry">재조회 및 반영</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>{% endif %}</div>
+{% if sync.retry_pending %}<div class="text-warning">개별 반영 전 집계입니다. 다음 자동 수집에서 갱신합니다.</div>{% endif %}
+{% if sync.accounts %}<details class="mt-1"><summary>거래 계좌 대조 {{ sync.accounts|length }}개</summary>
+{% for a in sync.accounts %}<div>{{ a.bank }} · 끝번호 {{ a.suffix }} · {{ a.state }}</div>{% endfor %}</details>{% endif %}
+{% if sync.prior %}<div>기간 전 정산 참조 거래 {{ sync.prior }}건 · 기간 합계 제외</div>{% endif %}
 {% if sync.comparison %}
 <details class="mt-1"><summary>클로브 원본과 장부 대조</summary>
 <div class="table-responsive"><table class="table table-sm text-end mb-1">

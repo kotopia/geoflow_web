@@ -1,15 +1,16 @@
 """Transactional reconciliation. Never infer a settlement from an amount or name."""
 
 import json
+from datetime import timedelta
 from collections import Counter, defaultdict
 from types import SimpleNamespace
 from django.db import connections, transaction
 from django.http import Http404
 
-from ..finance_clobe import accounts_for, codes, inspect_records, save_snapshot
+from ..finance_clobe import codes, inspect_records, save_snapshot
 from ..finance_import_views_v5 import _commit_preview
 from ..finance_settlement import save_direct, source_record
-from . import clobe, clobe_pull, clobe_audit
+from . import clobe, clobe_pull, clobe_audit, clobe_recovery
 
 
 def remember(cur, org, kind, key, local, fp):
@@ -99,14 +100,26 @@ def reconcile(cur, alias, org, company, items, report):
                 )
             )
         ):
-            clobe_pull.hold(report, "duplicates")
+            clobe_pull.hold(
+                report,
+                "duplicates",
+                "기존 자료 대조 필요",
+                kind=x["kind"],
+                raw=x["raw"],
+            )
             continue
         accepted.append(x)
     used = Counter((x["bank"], x["existing"]) for x in accepted if x.get("existing"))
     ambiguous = [x for x in accepted if used[x["bank"], x.get("existing")] > 1]
     if ambiguous:
         for x in ambiguous:
-            clobe_pull.hold(report, "duplicates")
+            clobe_pull.hold(
+                report,
+                "duplicates",
+                "기존 자료 대조 필요",
+                kind=x["kind"],
+                raw=x["raw"],
+            )
         accepted = [x for x in accepted if used[x["bank"], x.get("existing")] <= 1]
     request = SimpleNamespace(POST={}, user=SimpleNamespace(username="clobe-sync"))
     for bank, table in [(False, "tax_invoices"), (True, "transactions")]:
@@ -157,15 +170,29 @@ def reconcile(cur, alias, org, company, items, report):
                 links = clobe_pull.pairs(inv, banks)
                 if not links:
                     if inv["existing"] in old_links:
-                        clobe_pull.hold(report, "settlements", "기존 연결 원본 해제")
+                        clobe_pull.hold(
+                            report,
+                            "settlements",
+                            "기존 연결 원본 해제",
+                            kind=inv["kind"],
+                            raw=inv["raw"],
+                        )
                     continue
                 added = settle(cur, alias, org, inv, links, known)
             verified[inv["existing"]] = (len(links), sum(v for _, v in links))
             report["links"] += added
         except clobe_pull.Review as exc:
-            clobe_pull.hold(report, "settlements", str(exc))
+            clobe_pull.hold(
+                report, "settlements", str(exc), kind=inv["kind"], raw=inv["raw"]
+            )
         except (ValueError, TypeError, KeyError, AttributeError, Http404):
-            clobe_pull.hold(report, "settlements", "기존 정산·귀속 충돌 또는 금액 형식")
+            clobe_pull.hold(
+                report,
+                "settlements",
+                "기존 정산·귀속 충돌 또는 금액 형식",
+                kind=inv["kind"],
+                raw=inv["raw"],
+            )
     return accepted, types, verified
 
 
@@ -225,7 +252,20 @@ def settle(cur, alias, org, inv, links, known):
     return added
 
 
-def post(alias, org, biz, company, records, first, last, *, apply=False):
+def post(
+    alias,
+    org,
+    biz,
+    company,
+    records,
+    first,
+    last,
+    *,
+    apply=False,
+    prior=(),
+    register=False,
+    retry=None,
+):
     report = Counter(bank=0, invoice=0, links=0, existing=0, review=0)
     with transaction.atomic(using=alias), connections[alias].cursor() as cur:
         cur.execute("SET LOCAL lock_timeout='5s'")
@@ -240,27 +280,48 @@ def post(alias, org, biz, company, records, first, last, *, apply=False):
         )
         if not cur.rowcount:
             raise ValueError
-        cur.execute(
-            "SELECT id FROM fin.accounts WHERE my_org_unit_id=%s FOR SHARE", [org]
+        if any(
+            k != "bank"
+            or not first - timedelta(days=clobe_recovery.LOOKBACK)
+            <= clobe_pull.local_time(r["transactionAt"]).date()
+            < first
+            or not clobe_recovery.relevant(r, clobe_recovery.references(records))
+            for k, r in prior
+        ):
+            raise ValueError("invalid prior transaction")
+        combined = [*records, *prior]
+        accounts, report["accounts"] = clobe_recovery.discover(
+            cur, org, company, combined, register
         )
-        items = clobe_pull.prepare(
-            records, org, biz, accounts_for(cur, org), first, last, report
-        )
+
+        def prepare(stats):
+            items = clobe_pull.prepare(
+                combined,
+                org,
+                biz,
+                accounts,
+                first - timedelta(days=clobe_recovery.LOOKBACK) if prior else first,
+                last,
+                stats,
+            )
+            return items
+
+        items = prepare(report)
         cur.execute(
             """LOCK TABLE fin.tax_invoices,fin.transactions,fin.invoice_bank_links,
                        fin.allocations IN SHARE ROW EXCLUSIVE MODE"""
         )
         accepted, types, verified = reconcile(cur, alias, org, company, items, report)
+        period = [x for x in accepted if x["day"] >= str(first)]
+        report["prior"] = len(accepted) - len(period)
         report["comparison"], report["invalid"] = clobe_audit.compare(
-            cur, org, records, accepted, types, verified
+            cur, org, records, period, types, verified
         )
-        if apply and (report["bank"] or report["invoice"] or report["links"]):
+        if apply:
             # Replay the identical remote snapshot without committing a second write.
             with transaction.atomic(using=alias):
                 again = Counter()
-                second = clobe_pull.prepare(
-                    records, org, biz, accounts_for(cur, org), first, last, again
-                )
+                second = prepare(again)
                 replay, _, checks = reconcile(cur, alias, org, company, second, again)
                 if (
                     any(again[k] for k in ("bank", "invoice", "links"))
@@ -272,6 +333,14 @@ def post(alias, org, biz, company, records, first, last, *, apply=False):
                     raise ValueError("unstable replay")
                 transaction.set_rollback(True, using=alias)
             report["replayed"] = True
+        if retry:
+            if report["review"] or report["invalid"]:
+                raise ValueError("원본 또는 연결 근거를 다시 확인하세요.")
+            cur.execute(
+                "UPDATE fin.clobe_sync SET report=%s,checked_at=%s WHERE org_id=%s",
+                [json.dumps(retry[0]), retry[1], org],
+            )
+            return dict(report)
         cur.execute(
             "UPDATE fin.clobe_sync SET report=%s WHERE org_id=%s",
             [json.dumps(dict(report, start=str(first), end=str(last))), org],
