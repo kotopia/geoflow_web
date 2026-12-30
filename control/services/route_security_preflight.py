@@ -18,6 +18,7 @@ ROUTE_SECURITY_BOUNDARIES = (
     (f"/bids/{_UUID}/review/", "tenant:bid_review_save", "geoflow_ops.bids.security_views", "review_save"),
     ("/bids/sync/", "tenant:bid_sync", "geoflow_ops.bids.security_views", "sync_now"),
     ("/contracts/", "tenant:contract_list", "geoflow_ops.security_views", "contract_list"),
+    ("/api/temp/contracts/", "tenant:temp_contract_list", "geoflow_ops.contract_sheet_api", "contract_list"),
     ("/contracts/new/", "tenant:contract_create", "geoflow_ops.security_views", "contract_create"),
     (f"/contracts/{_UUID}/", "tenant:contract_detail", "geoflow_ops.security_views", "contract_detail"),
     (f"/contracts/{_UUID}/json/", "tenant:contract_json", "geoflow_ops.security_views", "contract_json"),

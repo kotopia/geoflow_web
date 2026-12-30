@@ -1,4 +1,4 @@
-from . import views_saved_filters
+from . import views_saved_filters, contract_sheet_api
 from django.urls import path
 from . import views_contracts, views_projects, views_employees, views_catalog, views_myinfo, views_uploads, views_events, views_workboard, views_contract_access, views_calendar
 from . import security_views, upload_guard_views, employee_security_views, event_security_views, settings_security_views, myinfo_security_views, finance_security_views, finance_attachment_views, finance_documents_views
@@ -100,6 +100,7 @@ urlpatterns = [
     path("projects/<uuid:pk>/scope-summary/", security_views.project_scope_summary, name="project_scope_summary"),
     path("projects/<uuid:pk>/scope-data/", security_views.project_scope_data, name="project_scope_data"),
 
+    path("api/temp/contracts/", contract_sheet_api.contract_list, name="temp_contract_list"),
     path("api/projects/mine/", security_views.my_projects_api, name="my_projects_api"),
     path("api/projects/<uuid:pk>/access/", security_views.project_access_api, name="project_access_api"),
 
