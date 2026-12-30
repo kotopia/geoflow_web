@@ -6,6 +6,10 @@
 {% block content %}
 <style>
 .pre-wrap { white-space: pre-wrap; }
+#contractDetailTabs .nav-link, #contractTimelineFilters .nav-link { padding-inline: .45rem; }
+#contractTimelineList .timeline-item { cursor: pointer; overflow-wrap: anywhere; }
+#contractTimelineList .timeline-item:hover strong { color: var(--bs-primary, #3b7ddd); }
+#contractTimelineList .timeline-item:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 </style>
 
 {% if obj %}
@@ -37,139 +41,74 @@
   <div class="container-fluid px-0">
     {% if not edit_mode and obj %}
       <div class="row g-3 align-items-start">
-        <div class="col-md-8">
+        <div class="col-12 col-lg-6">
           <div id="view-mode" class="card mb-0">
             <div class="card-header">
-              <h5 class="card-title mb-0">계약정보</h5>
-
-            </div>
-            <div class="card-body pt-0">
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약명</div>
-                <div class="col-sm-8 col-lg-9 fw-semibold">{{ obj.name|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약번호</div>
-                <div class="col-sm-8 col-lg-9">{{ obj.code|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">발주처</div>
-                <div class="col-sm-8 col-lg-9">{{ obj.client.name|default:"-" }}</div>
-              </div>
-              {% if obj.kind == "하도급" %}
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">원도급</div>
-                <div class="col-sm-8 col-lg-9">{{ obj.sub_client.name|default:"-" }}</div>
-              </div>
-              {% endif %}
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약자</div>
-                <div class="col-sm-8 col-lg-9">{{ obj.org_unit.name|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약기간</div>
-                <div class="col-sm-8 col-lg-9">{{ obj.start_date|date:"Y-m-d"|default:"-" }} ~ {{ obj.end_date|date:"Y-m-d"|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약형태</div>
-                <div class="col-sm-8 col-lg-9" id="contract-kind-label" data-kind-code="{{ obj.kind|default:'' }}">{{ obj.kind|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약금액</div>
-                <div class="col-sm-8 col-lg-9 d-flex align-items-center gap-2 flex-wrap">
-                  <span>{% if obj.amount != None %}₩{{ obj.amount|intcomma }}{% else %}-{% endif %}</span>
-                  {% has_perm 'finance.view' as finance_can_view %}
-                  {% if finance_can_view %}<a class="btn btn-outline-primary btn-sm" href="{% url 'tenant:finance_page' %}" id="contract-finance-link">파이낸스 열기</a>{% endif %}
-                </div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">기타정보</div>
-                <div class="col-sm-8 col-lg-9 pre-wrap">{{ obj.description|default:"-" }}</div>
-              </div>
-              <div class="row py-2 border-top">
-                <div class="col-sm-4 col-lg-3 small text-muted">계약문서 접근 권한</div>
-                <div class="col-sm-8 col-lg-9">
-                  {% if doc_access.allowed %}
-                    <div class="d-flex align-items-center gap-2 flex-wrap"><span class="badge bg-success-subtle text-success-emphasis">열람 가능</span><span class="text-muted small">계약서·계약 첨부 열람 가능</span></div>
-                  {% elif doc_access.status == 'pending' %}
-                    <div class="d-flex align-items-center gap-2 flex-wrap"><span class="badge bg-warning-subtle text-warning-emphasis">승인 대기</span><span class="text-muted small">계약 문서 열람 승인 대기중</span></div>
-                  {% else %}
-                    <form method="post" action="{% url 'tenant:contract_document_access_request' obj.id %}" class="d-flex align-items-center gap-2 flex-wrap">
-                      {% csrf_token %}
-                      <span class="badge bg-secondary-subtle text-secondary-emphasis">열람 권한 없음</span>
-                      <input type="text" name="reason" class="form-control form-control-sm" style="max-width:22rem" placeholder="열람 사유 (선택)">
-                      <button type="submit" class="btn btn-outline-primary btn-sm">계약 문서 열람 요청</button>
-                    </form>
-                  {% endif %}
-
-                  {% if doc_access.can_approve and doc_access.pending %}
-                    <div class="mt-2">
-                      {% for req in doc_access.pending %}
-                        <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                          <div><div class="small fw-semibold">{{ req.name }}</div>{% if req.reason %}<div class="small text-muted">{{ req.reason }}</div>{% endif %}</div>
-                          <div class="d-flex gap-1">
-                            <form method="post" action="{% url 'tenant:contract_document_access_decide' req.id %}">{% csrf_token %}<input type="hidden" name="decision" value="approved"><button class="btn btn-success btn-sm" type="submit">승인</button></form>
-                            <form method="post" action="{% url 'tenant:contract_document_access_decide' req.id %}">{% csrf_token %}<input type="hidden" name="decision" value="rejected"><button class="btn btn-outline-danger btn-sm" type="submit">거절</button></form>
-                          </div>
-                        </div>
-                      {% endfor %}
-                    </div>
-                  {% endif %}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="col-md-4">
-          <div class="card mb-0">
-            <div class="card-header">
-              <ul class="nav nav-tabs" id="contractDetailTabs" role="tablist" aria-label="계약 상세 보조 정보">
+              <h5 class="card-title mb-3">계약 상세 정보</h5>
+              <ul class="nav nav-tabs nav-fill" id="contractDetailTabs" role="tablist" aria-label="계약 상세 정보">
                 <li class="nav-item" role="presentation">
-                  <button class="nav-link active"
-                          id="contract-timeline-tab"
-                          data-bs-toggle="tab"
-                          data-bs-target="#contract-timeline-pane"
-                          type="button"
-                          role="tab"
-                          aria-controls="contract-timeline-pane"
-                          aria-selected="true">타임라인</button>
+                  <button class="nav-link active" id="contract-info-tab" type="button"
+                          data-bs-toggle="tab" data-bs-target="#contract-info-pane" role="tab"
+                          aria-controls="contract-info-pane" aria-selected="true">계약정보</button>
                 </li>
                 <li class="nav-item" role="presentation">
-                  <button class="nav-link"
-                          id="contract-scope-tab"
-                          data-bs-toggle="tab"
-                          data-bs-target="#contract-scope-pane"
-                          type="button"
-                          role="tab"
-                          aria-controls="contract-scope-pane"
-                          aria-selected="false">업무범위</button>
+                  <button class="nav-link" id="contract-scope-tab" type="button"
+                          data-bs-toggle="tab" data-bs-target="#contract-scope-pane" role="tab"
+                          aria-controls="contract-scope-pane" aria-selected="false">연결프로젝트 <span class="small ms-1">{{ linked_projects|length }}</span></button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link" id="contract-docs-tab" type="button"
+                          data-bs-toggle="tab" data-bs-target="#contract-docs-pane" role="tab"
+                          aria-controls="contract-docs-pane" aria-selected="false">문서{% if doc_access.allowed %} <span class="small ms-1">{{ attachments|length }}</span>{% endif %}</button>
                 </li>
               </ul>
             </div>
-
-            <div class="card-body">
+            <div class="card-body pt-0">
               <div class="tab-content" id="contractDetailTabContent">
-                <!-- 타임라인 -->
-                <div class="tab-pane fade show active"
-                     id="contract-timeline-pane"
-                     role="tabpanel"
-                     aria-labelledby="contract-timeline-tab"
-                     tabindex="0">
-                  <div class="d-flex justify-content-end gap-2 mb-3">
-                    {% if wf.major_code == "closeout" %}
-                      <button id="btn-contract-complete"
-                              type="button"
-                              class="btn btn-sm btn-success"
-                              data-bs-toggle="modal"
-                              data-bs-target="#contractCompleteModal">준공 승인</button>
-                    {% endif %}
-                    <button id="btn-add-event" type="button" class="btn btn-sm btn-outline-primary">이벤트 추가</button>
+                <div class="tab-pane fade show active" id="contract-info-pane" role="tabpanel"
+                     aria-labelledby="contract-info-tab" tabindex="0">
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약명</div>
+                    <div class="col-sm-8 col-lg-9 fw-semibold">{{ obj.name|default:"-" }}</div>
                   </div>
-                  <ul id="contractTimelineList" class="timeline mt-2 mb-0"></ul>
-                  <div id="contractTimelineEmpty" class="text-muted small text-center py-4 d-none">등록된 이벤트가 없습니다.</div>
-                  <div id="timelineList" class="d-none"></div>
-                  <div id="timelineEmpty" class="d-none"></div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약번호</div>
+                    <div class="col-sm-8 col-lg-9">{{ obj.code|default:"-" }}</div>
+                  </div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">발주처</div>
+                    <div class="col-sm-8 col-lg-9">{{ obj.client.name|default:"-" }}</div>
+                  </div>
+                  {% if obj.kind == "하도급" %}
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">원도급</div>
+                    <div class="col-sm-8 col-lg-9">{{ obj.sub_client.name|default:"-" }}</div>
+                  </div>
+                  {% endif %}
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약자</div>
+                    <div class="col-sm-8 col-lg-9">{{ obj.org_unit.name|default:"-" }}</div>
+                  </div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약기간</div>
+                    <div class="col-sm-8 col-lg-9">{{ obj.start_date|date:"Y-m-d"|default:"-" }} ~ {{ obj.end_date|date:"Y-m-d"|default:"-" }}</div>
+                  </div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약형태</div>
+                    <div class="col-sm-8 col-lg-9" id="contract-kind-label" data-kind-code="{{ obj.kind|default:'' }}">{{ obj.kind|default:"-" }}</div>
+                  </div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약금액</div>
+                    <div class="col-sm-8 col-lg-9 d-flex align-items-center gap-2 flex-wrap">
+                      <span>{% if obj.amount != None %}₩{{ obj.amount|intcomma }}{% else %}-{% endif %}</span>
+                      {% has_perm 'finance.view' as finance_can_view %}
+                      {% if finance_can_view %}<a class="btn btn-outline-primary btn-sm" href="{% url 'tenant:finance_page' %}" id="contract-finance-link">파이낸스 열기</a>{% endif %}
+                    </div>
+                  </div>
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">기타정보</div>
+                    <div class="col-sm-8 col-lg-9 pre-wrap">{{ obj.description|default:"-" }}</div>
+                  </div>
                 </div>
                 <!-- 업무범위 -->
                 <div class="tab-pane fade"
@@ -179,7 +118,7 @@
                      tabindex="0">
                   <div class="mb-3">
                   {% if can_create_project %}<a class="btn btn-sm btn-outline-primary mb-2" href="{% url 'tenant:project_create' %}?contract={{ obj.pk }}">프로젝트 생성</a>{% endif %}
-                  {% for project in linked_projects %}<div class="d-flex gap-2 mb-2"><a href="{% url 'tenant:project_detail' project.pk %}">{{ project.code }} · {{ project.name }}</a><a class="small" href="?project={{ project.pk }}">업무범위 보기</a></div>{% empty %}<div class="text-muted">열람 가능한 연결 프로젝트가 없습니다.</div>{% endfor %}
+                  {% for project in linked_projects %}<div class="d-flex flex-wrap gap-2 mb-2 text-break"><a href="{% url 'tenant:project_detail' project.pk %}">{{ project.code }} · {{ project.name }}</a><a class="small" href="?project={{ project.pk }}#contract-scope-pane">업무범위 보기</a></div>{% empty %}<div class="text-muted">열람 가능한 연결 프로젝트가 없습니다.</div>{% endfor %}
                   </div>
                   {% if not project_for_scope %}
                     <div class="text-muted small py-3">프로젝트를 선택하면 업무범위를 표시합니다.</div>
@@ -189,7 +128,84 @@
                     <div class="text-muted small py-3">표시할 업무범위가 없습니다.</div>
                   {% endif %}
                 </div>
+                <div class="tab-pane fade" id="contract-docs-pane" role="tabpanel"
+                     aria-labelledby="contract-docs-tab" tabindex="0">
+                  <div class="row py-2 border-top">
+                    <div class="col-sm-4 col-lg-3 small text-muted">계약문서 접근 권한</div>
+                    <div class="col-sm-8 col-lg-9">
+                      {% if doc_access.allowed %}
+                        <div class="d-flex align-items-center gap-2 flex-wrap"><span class="badge bg-success-subtle text-success-emphasis">열람 가능</span><span class="text-muted small">계약서·계약 첨부 열람 가능</span></div>
+                      {% elif doc_access.status == 'pending' %}
+                        <div class="d-flex align-items-center gap-2 flex-wrap"><span class="badge bg-warning-subtle text-warning-emphasis">승인 대기</span><span class="text-muted small">계약 문서 열람 승인 대기중</span></div>
+                      {% else %}
+                        <form method="post" action="{% url 'tenant:contract_document_access_request' obj.id %}" class="d-flex align-items-center gap-2 flex-wrap">
+                          {% csrf_token %}
+                          <span class="badge bg-secondary-subtle text-secondary-emphasis">열람 권한 없음</span>
+                          <input type="text" name="reason" class="form-control form-control-sm" style="max-width:22rem" placeholder="열람 사유 (선택)">
+                          <button type="submit" class="btn btn-outline-primary btn-sm">계약 문서 열람 요청</button>
+                        </form>
+                      {% endif %}
+
+                      {% if doc_access.can_approve and doc_access.pending %}
+                        <div class="mt-2">
+                          {% for req in doc_access.pending %}
+                            <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                              <div><div class="small fw-semibold">{{ req.name }}</div>{% if req.reason %}<div class="small text-muted">{{ req.reason }}</div>{% endif %}</div>
+                              <div class="d-flex gap-1">
+                                <form method="post" action="{% url 'tenant:contract_document_access_decide' req.id %}">{% csrf_token %}<input type="hidden" name="decision" value="approved"><button class="btn btn-success btn-sm" type="submit">승인</button></form>
+                                <form method="post" action="{% url 'tenant:contract_document_access_decide' req.id %}">{% csrf_token %}<input type="hidden" name="decision" value="rejected"><button class="btn btn-outline-danger btn-sm" type="submit">거절</button></form>
+                              </div>
+                            </div>
+                          {% endfor %}
+                        </div>
+                      {% endif %}
+                    </div>
+                  </div>
+                  {% if doc_access.allowed %}
+                    {% for att in attachments %}
+                      <div class="d-flex flex-wrap gap-2 align-items-center py-2 border-top">
+                        <span class="text-break me-auto">{{ att.original_name }}</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-preview-att" data-att-id="{{ att.id }}">보기</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-download-att" data-att-id="{{ att.id }}">다운로드</button>
+                      </div>
+                    {% empty %}
+                      <p class="text-muted small text-center py-4 mb-0">등록된 계약 첨부파일이 없습니다.</p>
+                    {% endfor %}
+                  {% endif %}
+                </div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+          <div class="card mb-0" id="contract-timeline-pane">
+            <div class="card-header">
+              <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <h5 class="card-title mb-0">업무 타임라인</h5>
+                <div class="d-flex gap-2">
+                  {% if wf.major_code == "closeout" %}
+                    <button id="btn-contract-complete"
+                            type="button"
+                            class="btn btn-sm btn-success"
+                            data-bs-toggle="modal"
+                            data-bs-target="#contractCompleteModal">준공 승인</button>
+                  {% endif %}
+                  <button id="btn-add-event" type="button" class="btn btn-sm btn-primary">이벤트 추가</button>
+                </div>
+              </div>
+              <div class="nav nav-tabs nav-fill" id="contractTimelineFilters" role="group" aria-label="타임라인 단계 필터">
+                <button type="button" class="nav-link active" data-stages="" aria-pressed="true">전체</button>
+                <button type="button" class="nav-link" data-stages="preparation contract pre_contract" aria-pressed="false">계약</button>
+                <button type="button" class="nav-link" data-stages="kickoff execution project inspection" aria-pressed="false">진행</button>
+                <button type="button" class="nav-link" data-stages="closeout complete" aria-pressed="false">준공</button>
+              </div>
+            </div>
+            <div class="card-body pt-0">
+              <ul id="contractTimelineList" class="timeline mt-2 mb-0"></ul>
+              <div id="contractTimelineEmpty" class="text-muted small text-center py-4 d-none">등록된 이벤트가 없습니다.</div>
+              <div id="timelineList" class="d-none"></div>
+              <div id="timelineEmpty" class="d-none"></div>
             </div>
           </div>
         </div>
@@ -281,6 +297,36 @@ document.addEventListener("DOMContentLoaded", function () {
     return raw.slice(0, 10);
   }
 
+  var scopeTab = document.getElementById('contract-scope-tab');
+  if (scopeTab && new URLSearchParams(window.location.search).has('project')) scopeTab.click();
+
+  var filters = document.getElementById('contractTimelineFilters');
+  var selectedStages = [];
+  function filterTimeline() {
+    var list = document.getElementById('contractTimelineList');
+    var empty = document.getElementById('contractTimelineEmpty');
+    if (!list || !list.children.length) return;
+    var shown = 0;
+    Array.from(list.children).forEach(function(item) {
+      item.hidden = selectedStages.length > 0 && !selectedStages.includes(item.dataset.stage);
+      if (!item.hidden) shown++;
+    });
+    empty.textContent = '이 단계에 등록된 이벤트가 없습니다.';
+    empty.classList.toggle('d-none', shown > 0);
+  }
+  if (filters) {
+    filters.addEventListener('click', function(event) {
+      var button = event.target.closest('button[data-stages]');
+      if (!button) return;
+      selectedStages = button.dataset.stages.split(' ').filter(Boolean);
+      filters.querySelectorAll('button').forEach(function(item) {
+        item.classList.toggle('active', item === button);
+        item.setAttribute('aria-pressed', String(item === button));
+      });
+      filterTimeline();
+    });
+  }
+
   function loadContractTimeline() {
     var visibleList = document.getElementById('contractTimelineList');
     var visibleEmpty = document.getElementById('contractTimelineEmpty');
@@ -329,6 +375,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
       visibleList.replaceChildren();
       if (!events.length) {
+        visibleEmpty.textContent = '등록된 이벤트가 없습니다.';
         visibleEmpty.classList.remove('d-none');
         return;
       }
@@ -337,17 +384,22 @@ document.addEventListener("DOMContentLoaded", function () {
       events.forEach(function(ev) {
         var item = document.createElement('li');
         item.className = 'timeline-item mb-3 cursor-pointer' + (ev.status === 'void' ? ' opacity-50' : '');
+        item.dataset.stage = ev.stage || '';
         item.setAttribute('role', 'button');
         item.setAttribute('tabindex', '0');
 
         var date = document.createElement('span');
-        date.className = 'float-end text-muted text-sm ms-2';
+        date.className = 'text-muted small me-2';
         date.textContent = formatContractEventDate(ev.occurred_at || ev.created_at);
 
         var title = document.createElement('strong');
         title.textContent = ev.title || typeLabels[ev.event_type] || ev.event_type || '업무 이벤트';
 
         item.appendChild(date);
+        var stage = document.createElement('span');
+        stage.className = 'badge bg-primary-subtle text-primary-emphasis me-2';
+        stage.textContent = stageLabels[ev.stage] || ev.stage || '-';
+        item.appendChild(stage);
         item.appendChild(title);
 
         if (ev.status === 'void') {
@@ -359,8 +411,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
         var meta = document.createElement('div');
         meta.className = 'text-muted text-sm mt-1';
-        meta.textContent = (stageLabels[ev.stage] || ev.stage || '-') + ' / ' + (typeLabels[ev.event_type] || ev.event_type || '-');
-        item.appendChild(meta);
+        meta.textContent = typeLabels[ev.event_type] || ev.event_type || '-';
+        if (meta.textContent !== title.textContent) item.appendChild(meta);
 
         function openEvent() {
           if (window.ProcessWorkboardUI) window.ProcessWorkboardUI.openEditModal(ev);
@@ -375,6 +427,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         visibleList.appendChild(item);
       });
+      filterTimeline();
     }).catch(function() {
       visibleList.replaceChildren();
       visibleEmpty.textContent = '업무 이벤트를 불러올 수 없습니다.';
