@@ -214,7 +214,9 @@ class EstimateTests(unittest.TestCase):
         self.estimate(e, action="issue", revision=q.pk)
         self.estimate(e, action="submit", revision=q.pk)
         self.estimate(e, action="state", status="won")
-        c, _ = self.estimate(e, **self.transfer, source=d.pk, award=q.pk)
+        with patch("geoflow_ops.forms.settings_options", return_value=[("main", "원도급")]):
+            c, _ = self.estimate(e, **self.transfer, source=d.pk, award=q.pk, kind="main")
+        self.assertEqual(c.kind, "main")
         self.assertEqual(Project.objects.using("tenant").get().contract_id, c.pk)
         base = estimates.latest(estimates.revisions("tenant", c))
         self.assertEqual(
@@ -285,7 +287,7 @@ class EstimateTests(unittest.TestCase):
                 self.estimate(**dict(self.fields, qty=qty))
         self.assertFalse(Estimate.objects.using("tenant").exists())
         req = RequestFactory().post("/", self.transfer)
-        req.user = SimpleNamespace(is_authenticated=True, get_username=lambda: "user")
+        req.user = SimpleNamespace(is_authenticated=True, username="tester")
         req.session = {"tenant_db_alias": "tenant", "gf_perms": ["contracts.view"]}
         with self.assertRaises(PermissionDenied):
             workspace(req)

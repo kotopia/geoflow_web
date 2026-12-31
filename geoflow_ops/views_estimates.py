@@ -83,7 +83,11 @@ def destination(owner, revision):
 
 
 def write(request, alias, pk, is_contract):
-    actor = str(request.user.get_username() or request.user.pk)
+    actor = getattr(request.user, "username", None) or getattr(request.user, "email", None)
+    if not actor:
+        actor = str(getattr(request.user, "pk", "") or "")
+    if not actor:
+        raise PermissionDenied
     action = request.POST.get("action")
     if action == "transfer" and not gf_has_perm(request, "contracts.create"):
         raise PermissionDenied

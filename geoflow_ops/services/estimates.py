@@ -226,7 +226,7 @@ def transfer(alias, estimate, data, actor):
         dict(
             code=data.get("code"),
             name=estimate.name,
-            kind=data.get("contract_kind"),
+            kind=data.get("kind"),
             client=estimate.client_id,
             org_unit=estimate.org_unit_id,
             amount=total,
@@ -253,6 +253,7 @@ def transfer(alias, estimate, data, actor):
         award_id=str(award.pk) if award else "",
         basis=str(source),
         basis_total=int(source.total),
+        valid_until="",
     )
     base = save_version(alias, contract, "base", snapshot, actor, source=source, day=day)
     event(alias, contract, actor, base, "contract_signed")
