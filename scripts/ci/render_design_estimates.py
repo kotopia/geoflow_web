@@ -36,8 +36,12 @@ engine = Engine(
     },
 )
 raw = design.default_inputs()
-raw.update(project="검증용 사업", recipient="검증 기관", point_length=".114", review_length=".114")
-raw["facilities"][0]["exposed"] = ".114"
+raw.update(project="검증용 사업", recipient="검증 기관")
+raw["facilities"] = [
+    {"kind":"water","exposed":".114"},
+    {"kind":"sewer","detect":".114"},
+    {"kind":"road","survey":".114"},
+]
 ctx = dict(
     heading="설계내역서", kind="design", design_inputs=raw, facilities=design.FACILITIES,
     point_terrain=design.PT, db_terrain=design.DB, rates=design.PRICES,

@@ -3,7 +3,7 @@
 A small, fixed expression graph computes values on the server and emits the
 same expressions as Excel formulas. No submitted expression is evaluated.
 """
-from decimal import Decimal as D, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
+from decimal import Decimal as D, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from io import BytesIO
 
 from django.core.exceptions import ValidationError
@@ -28,10 +28,6 @@ PRICES = {
     "pin": ("표시핀", 8000), "detector": ("지하매설물탐지기", 7700000),
     "software": ("입출력 S/W", 5100000), "pc": ("컴퓨터", 445454),
     "monitor": ("모니터", 153636),
-    "point_check": ("공공 삼각점 심사/점", 20248),
-    "line_check": ("도로 및 지하시설물도 심사/km", 182236),
-    "travel": ("현장 여비/일", 37500), "stay": ("숙박/박", 70000),
-    "machine": ("검측 기계비/일", 5300),
 }
 SHEETS = ("갑지", "총괄내역서", "사업물량", "일위대가", "기준점_산출근거",
           "DB_대가산출근거", "별첨표지", "노임단가", "재료비및기계비", "심사표지", "성과심사비")
@@ -70,9 +66,8 @@ def default_inputs():
         "project": "", "service": "GIS DB구축 용역", "recipient": "",
         "year": 2026, "rate_source": "2026년 제공 설계내역서",
         "rates": {k: v for k, (_, v) in PRICES.items()},
-        "facilities": [{"kind": "water", "exposed": "0", "detect": "0", "survey": "0",
-                        "terrain": [0,100,0,0,0,0], "joint_count": 1}],
-        "point_length": "0", "review_length": "0", "review_buried": "0", "review_road": "0",
+        "facilities": [{"kind": "water", "exposed": "", "joint_count": 1}],
+        "point_length": "",
         "area": "1", "spacing": "500", "point_terrain": [0,100,0,0,0],
         "map_terrain": [0,100,0,0,0,0], "overhead": "110", "fee": "20",
     }
@@ -83,7 +78,7 @@ def validate(data):
     clean = {k: string(data.get(k), label) for k, label in
              (("project","사업명"),("service","용역명"),("recipient","수신처"),("rate_source","단가 출처"))}
     clean["year"] = int(number(data.get("year"), "단가 연도", 2000, 2100, 0))
-    require(isinstance(data.get("rates"), dict) and set(data["rates"]) == set(PRICES), "단가표 전체를 입력하세요.")
+    require(isinstance(data.get("rates"), dict) and set(PRICES).issubset(data["rates"]), "단가표 전체를 입력하세요.")
     clean["rates"] = {k: int(number(data["rates"][k], label, 1, 10**10, 0)) for k,(label,_) in PRICES.items()}
     if clean["year"] != 2026 or any(clean["rates"][k] != default for k,(_,default) in PRICES.items()):
         require(clean["rate_source"] != "2026년 제공 설계내역서", "변경 단가의 실제 출처를 입력하세요.")
@@ -95,27 +90,24 @@ def validate(data):
         require(isinstance(f, dict) and isinstance(f.get("kind"), str) and f["kind"] in FACILITIES
                 and f["kind"] not in kinds, "시설물 종류는 중복할 수 없습니다.")
         kinds.add(f["kind"])
-        item = {"kind": f["kind"], **{k: number(f.get(k), label) for k,label in LINES.items()},
-                "terrain": terrain(f.get("terrain"), DB),
-                "joint_count": int(number(f.get("joint_count"), "공동구축 종류 수", 1, len(facilities), 0))}
+        joint = f.get("joint_count")
+        item = {"kind": f["kind"], **{
+            k: number(0 if f.get(k) in (None, "") else f[k], label)
+            for k, label in LINES.items()
+        }, "joint_count": int(number(1 if joint in (None, "") else joint,
+                                     "공동구축 종류 수", 1, len(facilities), 0))}
         require(sum(item[k] for k in LINES) > 0, "시설물마다 양의 사업 연장을 입력하세요.")
         if f["kind"] == "road":
             require(not item["exposed"] and not item["detect"], "도로는 원본 기타(선형) 조사만 적용할 수 있습니다.")
         clean["facilities"].append(item)
-    for key, label in (("point_length","기준점 대상 고유 연장"),("review_length","심사 대상 연장"),
-                       ("review_buried","지하시설물 현지 검측 대상 연장"),("review_road","도로 현지 검측 대상 연장"),("area","도면 제작 면적"),
+    point = data.get("point_length")
+    clean["point_length"] = number(0 if point in (None, "") else point, "기준점 측량 연장")
+    for key, label in (("area","도면 제작 면적"),
                        ("spacing","점간거리"),("overhead","제경비"),("fee","기술료")):
         clean[key] = number(data.get(key), label, low=1 if key=="spacing" else 0,
                             high=200 if key in ("overhead","fee") else 100000)
     total_length = sum(f[k] for f in clean["facilities"] for k in LINES)
-    buried = sum(f[k] for f in clean["facilities"] if f["kind"]!="road" for k in ("survey","detect"))
-    road = sum(f["survey"] for f in clean["facilities"] if f["kind"]=="road")
-    require(0 < clean["point_length"] <= total_length and 0 <= clean["review_buried"] <= min(buried,clean["review_length"])
-            and 0 <= clean["review_road"] <= road and clean["review_road"] + clean["review_buried"] <= clean["review_length"]
-            and 0 < clean["review_length"] <= total_length, "공통 대상 연장 및 검측 연장을 확인하세요.")
-    if len(facilities) == 1:
-        require(clean["point_length"] == total_length and clean["review_length"] == total_length
-                and clean["review_buried"] == buried and clean["review_road"] == road, "단일 시설물의 공통 연장은 사업물량과 같아야 합니다.")
+    require(clean["point_length"] <= total_length, "기준점 연장이 전체 작업 연장을 초과합니다.")
     clean["point_terrain"] = terrain(data.get("point_terrain"), PT)
     clean["map_terrain"] = terrain(data.get("map_terrain"), DB)
     return clean
@@ -147,7 +139,7 @@ def numeric(n):
 
 def rounding(n, places=0, mode=ROUND_DOWN):
     n = numeric(n)
-    func = {ROUND_DOWN:"TRUNC", ROUND_HALF_UP:"ROUND", ROUND_UP:"ROUNDUP"}[mode]
+    func = {ROUND_DOWN:"TRUNC", ROUND_HALF_UP:"ROUND"}[mode]
     return N(n.v.quantize(D(1).scaleb(-places), rounding=mode), f"{func}({n.e},{places})")
 
 
@@ -207,43 +199,39 @@ def build(raw):
             g.row(s,label,data[key])
     g.row(inputs,"사업물량","수량","단위")
     g.row(inputs,"품셈 기준","2026년 제공 원본 / 축척 1:1000")
-    # Quantity cells precede common quantities so a single-facility Excel
-    # document derives its common lengths when the recipient edits quantities.
     facility_quantities = []
     for f in data["facilities"]:
         label, _ = FACILITIES[f["kind"]]
         g.row(inputs, label)
-        lengths = {k: g.entry(inputs, title, f[k], "km") for k,title in LINES.items()}
+        lengths = {k: g.entry(inputs, "도로 선형 조사" if f["kind"] == "road" else title, f[k], "km")
+                   for k, title in LINES.items() if f[k]}
         length = g.entry(inputs, "시설물 총연장", sum(lengths.values()), "km")
         joint = g.entry(inputs, "공동구축 종류 수", f["joint_count"], "종")
         facility_quantities.append((lengths, length, joint))
 
-    common = {}
-    if len(data["facilities"]) == 1:
-        lengths, length, _ = facility_quantities[0]
-        road = data["facilities"][0]["kind"] == "road"
-        common = {
-            "point_length": length,
-            "review_length": length,
-            "review_buried": 0 if road else lengths["detect"] + lengths["survey"],
-            "review_road": lengths["survey"] if road else 0,
-        }
     g.row(inputs, "공통 작업량", "수량", "단위")
-    vals = {k:g.entry(inputs,label,common.get(k,data[k]),u) for k,label,u in (
-        ("point_length","기준점 대상 고유 연장","km"),("review_length","실내 심사 대상 연장","km"),
-        ("review_buried","지하시설물 현지 검측 대상 연장","km"),("review_road","도로 현지 검측 대상 연장","km"),("area","사업 면적","㎢"),("spacing","점간거리","m"),
+    vals = {k:g.entry(inputs,label,data[k],u) for k,label,u in (
+        ("point_length","기준점 측량 연장","km"),("area","사업 면적","㎢"),("spacing","점간거리","m"),
         ("overhead","제경비","%"),("fee","기술료","%"))}
-    g.row(labor,"직종","원/인"); g.row(material,"품명","원"); g.row(review,"성과심사 항목","수량 또는 금액")
-    rates = {k:g.entry(labor if i<8 else material if i<13 else review,label,data["rates"][k])
+    g.row(labor,"직종","원/인")
+    g.row(material,"품명","원")
+    for sheet in (cover, review_cover, review):
+        g.row(sheet, "성과심사비", "추후 산정 · 설계금액 제외")
+    rates = {k:g.entry(labor if i<8 else material,label,data["rates"][k])
              for i,(k,(label,_)) in enumerate(PRICES.items())}
-    def weight(sheet, name, values, labels, factors, places):
-        g.row(inputs,name,"비율 (%)")
-        refs = [g.entry(inputs,label,value,"%") for label,value in zip(labels,values)]
+
+    def terrain_cells(name, values, labels):
+        g.row(inputs, name, "비율 (%)")
+        return [g.entry(inputs,label,value,"%") for label,value in zip(labels,values)]
+
+    def weight(sheet, name, refs, factors, places):
         return g.entry(sheet,name,rounding(sum(n*D(f)/100 for n,f in zip(refs,factors)),places))
 
-    pt = weight(points,"기준점 지형계수",data["point_terrain"],PT,("1.3","1.15","1","1.1","1.2"),3)
-    map_factor = weight(db,"공통 도면 지형계수",data["map_terrain"],DB,(".71",".71",".78","1","1.06","1.16"),3)
-    count = g.entry(points,"4급 기준점 수량",extreme("MAX",2,rounding(vals["point_length"]*1000/vals["spacing"],0,ROUND_HALF_UP)),"점")
+    point_refs = terrain_cells("기준점 측량", data["point_terrain"], PT)
+    gis_refs = terrain_cells("GIS 구축", data["map_terrain"], DB)
+    pt = weight(points,"기준점 지형계수",point_refs,("1.3","1.15","1","1.1","1.2"),3)
+    map_factor = weight(db,"공통 도면 지형계수",gis_refs,(".71",".71",".78","1","1.06","1.16"),3)
+    count = g.entry(points,"4급 기준점 수량",choose(vals["point_length"],">",0,extreme("MAX",2,rounding(vals["point_length"]*1000/vals["spacing"],0,ROUND_HALF_UP)),0),"점")
     work = g.entry(points,"작업량 계수",extreme("MIN",D("1.8"),extreme("MAX",D(".9"),rounding(D(".8")+30/(count+10),3))))
     g.row(unit,"공정","직종/비목","수량","단가","금액")
     g.row(summary,"공정","단위","수량","재료 단가","노무 단가","경비 단가","재료비","노무비","경비","합계")
@@ -270,6 +258,9 @@ def build(raw):
         rows.append({"item":label,"unit":u,"qty":format(qty.v,"f"),"price":int(sum(n.v for n in components)),
                      "amount":int(sum(n.v for n in totals))})
 
+    if not data["point_length"]:
+        g.row(cover, "기준점 측량", "미산정")
+        g.row(points, "기준점 측량", "미산정")
     point_days={}
     for k,a,b in zip(("senior","middle","junior","assistant","laborer"),(10,12,14,0,0),("21.5",23,23,40,6)):
         inner=rounding(pt*work*a/150,2); outer=rounding(pt*work*D(str(b))/150,2)
@@ -279,11 +270,15 @@ def build(raw):
     crew=("middle","junior","tech","assistant")
     for f, (lengths, length, joint) in zip(data["facilities"], facility_quantities):
         label,coef = FACILITIES[f["kind"]]
-        terrain_factor=weight(db,label+" 지형계수",f["terrain"],DB,("1.68","1",".78",".65",".65",".65"),2)
+        terrain_factor=weight(db,label+" 지형계수",gis_refs,("1.68","1",".78",".65",".65",".65"),2)
         coefficient=g.entry(db,label+" 시설물 계수",D(coef))
         adjusted=g.entry(db,label+" 1km 보정 연장",terrain_factor*coefficient*1000,"m")
         joint_m=g.entry(db,label+" 공동구축 위치측량 보정 연장",rounding(adjusted*(1-D(".03")*(joint-1))),"m")
         for kind,title in LINES.items():
+            if kind not in lengths:
+                continue
+            if f["kind"] == "road":
+                title = "선형 조사"
             jobs=[("자료수집·준비",1000,(1,1,0,0),adjusted),
                   ("조사편집",511,(1,2,1,0),adjusted),("원도작성",1044,(0,2,2,0),adjusted),
                   ("대장·속성 DB",600,(1,2,1,0),adjusted)]
@@ -315,31 +310,7 @@ def build(raw):
     tax=g.entry(summary,"부가가치세",net/10)
     gross=g.entry(summary,"총계",rounding(net+tax))
     rounded=g.entry(summary,"천 원 단위 절사",rounding(gross,-3))
-    length=vals["review_length"]; buried=vals["review_buried"]
-    qty=choose(length,"<",1,length,rounding(length/5,0,ROUND_UP))
-    indoor=g.entry(review,"실내심사비",rounding(count/2,0,ROUND_UP)*rates["point_check"]+rounding(qty*rates["line_check"]))
-    sample=g.entry(review,"현지검측 심사량",rounding(buried/50,3,ROUND_UP),"km")
-    road_sample=g.entry(review,"도로 현지검측 심사량",rounding(vals["review_road"]/50,3,ROUND_UP),"km")
-    field=[]; travel=[]
-    for role,factor,road_factor in zip(("senior","middle","junior","tech","assistant"),("1.25","2.57","4.64","2.07","3.28"),(".49","1.48","2.46",".98","0")):
-        eligible=choose(buried,"<",10,0,buried) if role=="assistant" else buried
-        applied=choose(sample,"<",10,0,sample) if role=="assistant" else sample
-        road_days=road_sample*D(road_factor)
-        applicable=eligible + (vals["review_road"] if role!="assistant" else 0)
-        days=g.entry(review,PRICES[role][0]+" 검측 일수",choose(applicable,">",0,extreme("MAX",1,applied*D(factor)+road_days),0))
-        field.append(choose(applicable,">",0,extreme("MAX",rates[role],rounding(applied*D(factor)*rates[role])+rounding(road_days*rates[role])),0))
-        cnt=rounding(days,0,ROUND_HALF_UP)
-        travel.append(cnt*rates["travel"]+extreme("MAX",0,cnt-1)*rates["stay"])
-    onsite=g.entry(review,"현장심사비",sum(field))
-    review_overhead=g.entry(review,"제경비",rounding((indoor+onsite)*D("1.1")))
-    review_fee=g.entry(review,"기술료",rounding((indoor+onsite+review_overhead)*D(".13")))
-    travel_cost=g.entry(review,"현장 여비",sum(travel))
-    equipment=g.entry(review,"기계비",rounding(rounding(sample*D(".76"),3,ROUND_HALF_UP)*rates["machine"]))
-    review_net=g.entry(review,"성과심사 공급가액",rounding(indoor+onsite+review_overhead+review_fee+travel_cost+equipment,-1))
-    review_tax=g.entry(review,"성과심사 부가세",rounding(review_net/10,-1))
-    review_total=g.entry(review,"성과심사비",review_net+review_tax)
-    g.entry(summary,"성과심사비",review_total)
-    final=g.entry(summary,"최종 적용금액",rounding(rounded+review_total,-5))
+    final=g.entry(summary,"최종 적용금액",rounding(rounded,-5))
     g.entry(cover,"최종 적용금액",final,"원")
     require(0<final.v<=99_999_999_999_999,"적용금액 범위를 확인하세요.")
     # Preserve quantities in the existing editor. Its integer unit price
@@ -356,7 +327,7 @@ def build(raw):
         residual=r["amount"]-amount
         if residual:
             legacy_rows.append(dict(item=r["item"]+" · 원 단위 정산",unit="식",qty="1",price=residual,amount=residual))
-    for label,n in (("제경비",overhead),("기술료",fee),("성과심사 공급가액",review_net)):
+    for label,n in (("제경비",overhead),("기술료",fee)):
         legacy_rows.append(dict(item=label,unit="식",qty="1",price=int(n.v),amount=int(n.v)))
     sub=sum(r["amount"] for r in legacy_rows)
     snapshot=dict(rows=legacy_rows,sub=sub,vat="add",tax=sub//10,

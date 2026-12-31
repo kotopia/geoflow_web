@@ -250,16 +250,16 @@ class EstimateTests(unittest.TestCase):
         raw = sample()
         payload = dict(self.fields, pricing="gis", design_data=json.dumps(raw))
         owner, source = self.estimate(**payload)
-        self.assertEqual(source.total, 10000000)
+        self.assertEqual(source.total, 9900000)
         self.assertEqual(owner.name, "Sample GIS DB구축 용역")
         self.estimate(owner, action="state", status="won")
         with patch("geoflow_ops.forms.settings_options", return_value=[("main", "원도급")]):
             contract, _ = self.estimate(owner, **dict(self.transfer, amount="9000000", source=source.pk, kind="main"))
         current = estimates.latest(estimates.revisions("tenant", contract))
         self.assertEqual(current.total, 9000000)
-        self.assertEqual(current.snapshot["design"]["total"], 10000000)
+        self.assertEqual(current.snapshot["design"]["total"], 9900000)
         raw["facilities"][0]["exposed"] = ".228"
-        raw["point_length"] = raw["review_length"] = ".228"
+        raw["point_length"] = ".228"
         change = self.contract(contract, **dict(payload, action="change", previous=current.pk,
             source=source.pk, design_data=json.dumps(raw), note="quantity change"))
         self.assertNotEqual(change.total, source.total)
@@ -267,7 +267,7 @@ class EstimateTests(unittest.TestCase):
         self.contract(contract, action="apply", previous=current.pk, revision=change.pk, day="2026-01-02")
         self.assertEqual(Contract.objects.using("tenant").get(pk=contract.pk).amount, change.total)
         source.refresh_from_db(using="tenant")
-        self.assertEqual(source.total, 10000000)
+        self.assertEqual(source.total, 9900000)
 
     def test_private_quote_scope_and_atomic_failure(self):
         e, q = self.estimate(**dict(self.fields, kind="quote", sector="private"))

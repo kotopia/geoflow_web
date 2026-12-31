@@ -18,6 +18,7 @@
   <input type="hidden" name="action" value="{% if contract %}{{ kind }}{% else %}save{% endif %}">
   <input type="hidden" name="source" value="{{ source.pk }}"><input type="hidden" name="previous" value="{{ current.pk }}">
   <input type="hidden" name="design_data">
+  {% if design_inputs.review_length %}<p class="alert alert-warning">이전 내역을 다시 계산하면 GIS 지형은 기존 공통 도면 비율로 통합되고 성과심사비는 제외됩니다. 저장된 원본은 유지됩니다.</p>{% endif %}
   <div class="card"><div class="card-body">
     <div class="row g-3">
       <label class="col-md-5">사업명<input class="form-control" data-key="project" maxlength="160" required></label>
@@ -32,47 +33,48 @@
     <button type="button" class="nav-link" data-tab="basis">산출근거</button>
     <button type="button" class="nav-link" data-tab="labor">노임단가</button>
     <button type="button" class="nav-link" data-tab="material">재료비 및 기계비</button>
-    <button type="button" class="nav-link" data-tab="review">성과심사비</button>
     <button type="button" class="nav-link" data-tab="preview">문서 미리보기</button>
   </nav>
   <div class="row g-3">
     <div class="col-xl-8">
       <section data-pane="input">
         <div class="card"><div class="card-body">
-          <div class="d-flex justify-content-between align-items-center"><h2 class="h5">시설물 및 작업량</h2><button class="btn btn-outline-primary btn-sm" type="button" id="add-facility">+ 시설물 추가</button></div>
+          <h2 class="h5">지형 구분</h2>
+          <div class="row g-3">
+            <details class="col-md-6"><summary>기준점 측량 · <span id="point-summary"></span></summary><div id="point-terrain" class="row g-2 mt-1"></div></details>
+            <details class="col-md-6"><summary>GIS 구축 · <span id="map-summary"></span></summary><div id="map-terrain" class="row g-2 mt-1"></div></details>
+          </div>
+          <hr>
+          <h2 class="h5">기준점 및 공통 작업</h2>
+          <div class="row g-3">
+            <label class="col-md-6">기준점 측량 연장 (km) · 선택<input type="number" min="0" step=".001" class="form-control" data-key="point_length" placeholder="비워두면 미산정"></label>
+            <label class="col-md-6">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
+          </div>
+        </div></div>
+        <div class="card"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center"><h2 class="h5">GIS 시설물 및 작업량</h2><button class="btn btn-outline-primary btn-sm" type="button" id="add-facility">+ 시설물 추가</button></div>
           <div id="facilities"></div>
           <p class="small text-muted mb-0">도로는 제공 원본의 기타 선형 조사·DB 편집만 적용합니다. 도로 면적·도로대장 전용 품셈은 별도 기준이 필요합니다.</p>
         </div></div>
-        <div class="card"><div class="card-body">
-          <h2 class="h5">공통 작업량 · 중복 방지</h2>
-          <p class="small text-muted">단일 시설물은 연장을 자동 연결합니다. 복수 시설물은 실제 중복을 제외한 기준점과 실내·현지 심사 대상 연장을 직접 확인해 입력하세요.</p>
-          <div class="row g-3">
-            <label class="col-md-6">기준점 대상 고유 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="point_length"></label>
-            <label class="col-md-6">실내 심사 대상 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_length"></label>
-            <label class="col-md-6">지하시설물 현지 검측 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_buried"></label>
-            <label class="col-md-6">도로 현지 검측 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_road"></label>
-            <label class="col-md-6">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
-            <label class="col-md-6">점간거리 (m)<input type="number" min="1" step=".001" class="form-control" data-key="spacing"></label>
+        <details class="card" style="display:block"><summary class="card-body">추가 산정 옵션 · 공동구축 보정 및 요율</summary>
+          <div class="card-body pt-0">
+            <div id="joint-options" class="row g-2 mb-3"></div>
+            <div class="row g-2">
+              <label class="col-sm-4">점간거리 (m)<input type="number" min="1" step=".001" class="form-control" data-key="spacing"></label>
+              <label class="col-sm-4">제경비 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="overhead"></label>
+              <label class="col-sm-4">기술료 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="fee"></label>
+            </div>
           </div>
-          <h3 class="h6 mt-3">기준점 지형 비율 (%)</h3><div class="row g-2" id="point-terrain"></div>
-          <h3 class="h6 mt-3">공통 도면 지형 비율 (%)</h3><div class="row g-2" id="map-terrain"></div>
-        </div></div>
-        <div class="card"><div class="card-body"><h2 class="h5">적용 요율 · 품셈</h2>
-          <div class="row g-3">
-            <label class="col-6">제경비 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="overhead"></label>
-            <label class="col-6">기술료 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="fee"></label>
-          </div><p class="text-muted small mt-2 mb-0">품셈 기준 · 2026년 제공 원본, 축척 1:1,000. 공동구축 건수는 실제 공동 측량 시설물만 적용합니다.</p>
-        </div></div>
+        </details>
       </section>
       <section data-pane="labor" hidden><div class="card"><div class="card-body"><h2 class="h5">연도별 노임단가</h2><div id="rate-year"></div><div id="labor-rates" class="row g-3"></div></div></div></section>
       <section data-pane="material" hidden><div class="card"><div class="card-body"><h2 class="h5">재료비 및 기계비</h2><div id="material-rates" class="row g-3"></div></div></div></section>
-      <section data-pane="review" hidden><div class="card"><div class="card-body"><h2 class="h5">성과심사 단가</h2><div id="review-rates" class="row g-3"></div></div></div></section>
       <div class="card" id="design-result" hidden><div class="card-body" id="design-result-body"></div></div>
     </div>
     <aside class="col-xl-4">
       <div class="card"><div class="card-body">
-        <div class="rounded p-3 text-white" style="background:#176c75"><div>최종 적용금액</div><strong class="h2 d-block my-2" id="design-total">—</strong><small>성과심사비 포함 · 10만 원 미만 절사</small></div>
-        <div class="mt-3" id="design-costs"></div>
+        <div class="rounded p-3 text-white" style="background:#176c75"><div>최종 적용금액</div><strong class="h2 d-block my-2 text-white" id="design-total">—</strong><small>성과심사비 제외 · 10만 원 미만 절사</small></div>
+        <div class="mt-2 small" id="scope-note"></div><div class="mt-3" id="design-costs"></div>
         <p id="design-error" class="text-danger small" role="alert"></p>
         <button class="btn btn-outline-primary w-100 mb-2" type="button" id="calculate-design">산식 확인</button>
         <div class="d-flex gap-2 mb-3">
@@ -104,4 +106,4 @@
 {{ rates|json_script:"design-rates" }}
 {{ rate_sets|json_script:"design-rate-sets" }}
 {% endblock %}
-{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}"></script>{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}?v=shared-terrain"></script>{% endblock %}
