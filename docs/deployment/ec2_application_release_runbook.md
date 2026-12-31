@@ -101,3 +101,7 @@ Read-only GitHub-hosted smoke checks on 2026-08-09 observed:
 
 These observations are external behavior only; they do not prove the internal
 `SECURE_PROXY_SSL_HEADER` trust contract because that requires host/proxy inspection.
+
+## Estimate application-only release
+
+The estimate-only workflow `.github/workflows/estimate-application-code-deploy.yml` waits for the exact release push preflight, retains the protected `production` Environment, accepts only the reviewed estimate code and supporting test/documentation paths between the active host and candidate SHA, and verifies the existing finance schema (0086) read-only. It does not execute migrations, activation writes, or service configuration edits. It installs application dependencies, collects static assets, restarts the existing service and verifies local and public login health, restoring the prior code on failure. A reviewed change to this workflow on the release branch triggers it; manual dispatch is available only when registered on the default branch. Successful implementation and preflight do not imply deployment; verify the actual production run and deployed SHA.
