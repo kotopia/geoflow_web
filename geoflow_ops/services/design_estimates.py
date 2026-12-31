@@ -207,7 +207,29 @@ def build(raw):
             g.row(s,label,data[key])
     g.row(inputs,"사업물량","수량","단위")
     g.row(inputs,"품셈 기준","2026년 제공 원본 / 축척 1:1000")
-    vals = {k:g.entry(inputs,label,data[k],u) for k,label,u in (
+    # Quantity cells precede common quantities so a single-facility Excel
+    # document derives its common lengths when the recipient edits quantities.
+    facility_quantities = []
+    for f in data["facilities"]:
+        label, _ = FACILITIES[f["kind"]]
+        g.row(inputs, label)
+        lengths = {k: g.entry(inputs, title, f[k], "km") for k,title in LINES.items()}
+        length = g.entry(inputs, "시설물 총연장", sum(lengths.values()), "km")
+        joint = g.entry(inputs, "공동구축 종류 수", f["joint_count"], "종")
+        facility_quantities.append((lengths, length, joint))
+
+    common = {}
+    if len(data["facilities"]) == 1:
+        lengths, length, _ = facility_quantities[0]
+        road = data["facilities"][0]["kind"] == "road"
+        common = {
+            "point_length": length,
+            "review_length": length,
+            "review_buried": 0 if road else lengths["detect"] + lengths["survey"],
+            "review_road": lengths["survey"] if road else 0,
+        }
+    g.row(inputs, "공통 작업량", "수량", "단위")
+    vals = {k:g.entry(inputs,label,common.get(k,data[k]),u) for k,label,u in (
         ("point_length","기준점 대상 고유 연장","km"),("review_length","실내 심사 대상 연장","km"),
         ("review_buried","지하시설물 현지 검측 대상 연장","km"),("review_road","도로 현지 검측 대상 연장","km"),("area","사업 면적","㎢"),("spacing","점간거리","m"),
         ("overhead","제경비","%"),("fee","기술료","%"))}
@@ -255,12 +277,8 @@ def build(raw):
     add("4급 기준점 설치·측량","점",count,point_days,mat=rates["pin"])
     computer = rates["pc"]+rates["monitor"]+rates["software"]
     crew=("middle","junior","tech","assistant")
-    for f in data["facilities"]:
+    for f, (lengths, length, joint) in zip(data["facilities"], facility_quantities):
         label,coef = FACILITIES[f["kind"]]
-        g.row(inputs,label)
-        lengths={k:g.entry(inputs,title,f[k],"km") for k,title in LINES.items()}
-        length=g.entry(inputs,"시설물 총연장",sum(lengths.values()),"km")
-        joint=g.entry(inputs,"공동구축 종류 수",f["joint_count"],"종")
         terrain_factor=weight(db,label+" 지형계수",f["terrain"],DB,("1.68","1",".78",".65",".65",".65"),2)
         coefficient=g.entry(db,label+" 시설물 계수",D(coef))
         adjusted=g.entry(db,label+" 1km 보정 연장",terrain_factor*coefficient*1000,"m")

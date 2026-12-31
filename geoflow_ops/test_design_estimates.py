@@ -76,6 +76,19 @@ class DesignTests(SimpleTestCase):
         for s in w:
             self.assertFalse(any(c.data_type=="e" for row in s for c in row))
 
+    def test_single_quantity_drives_common_excel_lengths(self):
+        doc,_=design.build(sample())
+        w=load_workbook(BytesIO(design.workbook(doc)))
+        ws=w["사업물량"]
+        labels={row[0].value:row[1] for row in ws if len(row)>1}
+        for label in ("기준점 대상 고유 연장","실내 심사 대상 연장","지하시설물 현지 검측 대상 연장"):
+            self.assertEqual(labels[label].data_type,"f")
+        self.assertEqual(labels["노출관로(실시간) 측량"].data_type,"n")
+        mixed_doc,_=design.build(mixed())
+        ws=load_workbook(BytesIO(design.workbook(mixed_doc)))["사업물량"]
+        labels={row[0].value:row[1] for row in ws if len(row)>1}
+        self.assertEqual(labels["기준점 대상 고유 연장"].data_type,"n")
+
     def test_invalid_inputs(self):
         invalid = [
             dict(point_length="0"),dict(review_buried=".1"),dict(year=2027),
