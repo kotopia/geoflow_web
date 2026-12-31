@@ -10,6 +10,7 @@
       {% if editable %}
         {% if current %}<a class="btn btn-light" href="?mode=kickoff">착수 서류 작성</a>{% endif %}
         <a class="btn btn-primary" href="?mode=edit">{% if current %}+ 설계변경{% else %}최초 내역 등록{% endif %}</a>
+        <a class="btn btn-outline-primary" href="?mode=edit&pricing=gis">GIS 산식으로 {% if current %}설계변경{% else %}최초 내역{% endif %}</a>
       {% endif %}
     {% else %}
       <span class="badge bg-primary">{{ owner.get_status_display }}</span>
@@ -64,6 +65,7 @@
           </form>
           {% endif %}
         {% endif %}
+        {% if rev.kind == "design" and s.design %}<a class="btn btn-outline-success btn-sm" href="?version={{ rev.id }}&format=xlsx">Excel (수식 포함)</a>{% endif %}
         <button class="btn btn-light btn-sm" onclick="window.print()">인쇄 / PDF</button>
       </div>
       <p class="no-print text-muted small">
@@ -80,6 +82,8 @@
           <div class="multiline my-5">{{ doc.body }}</div>
           <p class="text-center">{{ s.day }}</p><h4 class="text-end">{{ s.company }}　{{ s.representative|default:"" }} (인)</h4>
         </section>{% endfor %}
+      {% elif rev.kind == "design" and s.design %}
+        {% include "geoflow_ops/estimates/design_paper.html" %}
       {% else %}
         {% include "geoflow_ops/estimates/paper.html" %}
       {% endif %}

@@ -1,0 +1,140 @@
+"""Reference design arithmetic and immutable formula-export regressions."""
+import copy
+import json
+from io import BytesIO
+from unittest.mock import patch
+from types import SimpleNamespace
+from uuid import uuid4
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import QueryDict
+from django.template.loader import get_template
+from django.test import SimpleTestCase, RequestFactory
+from openpyxl import load_workbook
+
+from .services import design_estimates as design, estimates
+from . import views_estimates as views
+
+
+def sample(kind="water"):
+    data = design.default_inputs()
+    data.update(project="Sample", recipient="Recipient", point_length=".114", review_length=".114")
+    data["facilities"][0].update(kind=kind, exposed=".114")
+    return data
+
+
+def mixed():
+    data = sample()
+    water = data["facilities"][0]
+    water["joint_count"] = 2
+    sewer = dict(copy.deepcopy(water), kind="sewer", exposed="0", detect=".114")
+    road = dict(copy.deepcopy(water), kind="road", exposed="0", survey=".114", joint_count=1)
+    data.update(facilities=[water, sewer, road], review_length=".342", review_buried=".114", review_road=".114")
+    return data
+
+
+class DesignTests(SimpleTestCase):
+    def test_original_reference_and_all_facilities(self):
+        for kind, total in (("water",10000000),("sewer",8600000),("gas",9800000),
+                            ("power",9100000),("telecom",9100000)):
+            with self.subTest(kind=kind):
+                snapshot, graph = design.build(sample(kind))
+                self.assertEqual(snapshot["total"],total)
+                if kind=="water":
+                    rows={r[0]:r[1] for r in graph.sheets["총괄내역서"] if len(r)==3}
+                    self.assertEqual(rows["직접비 소계"],"3623132")
+                    self.assertEqual(rows["제경비"],"3939457")
+                    self.assertEqual(rows["기술료"],"1504156")
+                    self.assertEqual(rows["성과심사비"],"107070")
+
+    def test_multi_facility_and_shared_cost_once(self):
+        snapshot, graph=design.build(mixed())
+        self.assertEqual(snapshot["total"],16600000)
+        names = [row[0] for row in graph.sheets["총괄내역서"]]
+        for name in ("4급 기준점 설치·측량","도로 및 지하시설물도 제작편집","성과심사비","제경비"):
+            self.assertEqual(names.count(name),1)
+        self.assertIn("도로 선형 조사",names)
+        self.assertIn("하수도 관로 조사/탐사",names)
+        basis = {row[0]:row[1] for row in graph.sheets["DB_대가산출근거"]}
+        self.assertEqual(basis["상수도 공동구축 위치측량 보정 연장"],"1067")
+        self.assertEqual(basis["하수도 공동구축 위치측량 보정 연장"],"708")
+
+    def test_source_snapshot_copy_and_legacy_reconciliation(self):
+        snapshot,_=design.build(sample())
+        data=QueryDict(mutable=True)
+        for key in ("item","unit","qty","price"):
+            data.setlist(key,[str(row[key]) for row in snapshot["rows"]])
+        data.update(vat=snapshot["vat"],adjustment=str(snapshot["adjustment"]))
+        self.assertEqual(estimates.calculate(data)["total"],snapshot["total"])
+        doc=copy.deepcopy(snapshot)
+        # Immutable exports deliberately do not recalculate against a future rate table.
+        with patch.object(design,"build",side_effect=AssertionError("must not rebuild")):
+            w=load_workbook(BytesIO(design.workbook(doc)))
+        self.assertEqual(w.sheetnames,list(design.SHEETS))
+        self.assertTrue(w["총괄내역서"].cell(w["총괄내역서"].max_row,2).value.startswith("="))
+        self.assertGreater(sum(c.data_type=="f" for s in w for row in s for c in row),100)
+        for s in w:
+            self.assertFalse(any(c.data_type=="e" for row in s for c in row))
+
+    def test_single_quantity_drives_common_excel_lengths(self):
+        doc,_=design.build(sample())
+        w=load_workbook(BytesIO(design.workbook(doc)))
+        ws=w["사업물량"]
+        labels={row[0].value:row[1] for row in ws if len(row)>1}
+        for label in ("기준점 대상 고유 연장","실내 심사 대상 연장","지하시설물 현지 검측 대상 연장"):
+            self.assertEqual(labels[label].data_type,"f")
+        self.assertEqual(labels["노출관로(실시간) 측량"].data_type,"n")
+        mixed_doc,_=design.build(mixed())
+        ws=load_workbook(BytesIO(design.workbook(mixed_doc)))["사업물량"]
+        labels={row[0].value:row[1] for row in ws if len(row)>1}
+        self.assertEqual(labels["기준점 대상 고유 연장"].data_type,"n")
+
+    def test_invalid_inputs(self):
+        invalid = [
+            dict(point_length="0"),dict(review_buried=".1"),dict(year=2027),
+            dict(area="NaN"),dict(spacing="0"),dict(point_terrain=[0,90,0,0,0]),
+            dict(facilities=[sample()["facilities"][0]]*2),
+            dict(review_road=".1"),dict(overhead="-1"),
+        ]
+        for values in invalid:
+            with self.subTest(values=values),self.assertRaises(ValidationError):
+                design.build(dict(sample(),**values))
+        data=mixed();data["facilities"][0]["joint_count"]=4
+        with self.assertRaises(ValidationError):design.build(data)
+        data=mixed();data["facilities"][2]["detect"]=".1"
+        with self.assertRaises(ValidationError):design.build(data)
+
+    def test_new_rate_source_changes_without_mutating_original(self):
+        data=sample(); data.update(year=2027,rate_source="test rate sheet")
+        data["rates"]["senior"]=500000
+        updated,_=design.build(data)
+        self.assertNotEqual(updated["total"],10000000)
+        self.assertEqual(updated["design"]["inputs"]["year"],2027)
+        self.assertEqual(design.build(sample())[0]["total"],10000000)
+
+    def test_unsafe_text_is_not_formula_and_preview_ignores_posted_total(self):
+        data=sample();data["project"]="=1+1"
+        payload=QueryDict(mutable=True);payload.update(design_data=json.dumps(data),total="1")
+        snapshot=estimates.calculate_gis(payload)
+        w=load_workbook(BytesIO(design.workbook(snapshot)))
+        self.assertEqual(w["갑지"]["B2"].data_type,"s")
+        self.assertEqual(w["갑지"]["B2"].value,"=1+1")
+        self.assertEqual(snapshot["total"],10000000)
+        with self.assertRaises(ValidationError):
+            estimates.pricing(dict(payload,pricing="gis"),"quote")
+
+    def test_preview_authorization_before_calculation(self):
+        req=RequestFactory().post("/",{"action":"preview_gis"})
+        req.user=SimpleNamespace(is_authenticated=True)
+        with patch.object(views,"access",side_effect=PermissionDenied),patch.object(estimates,"calculate_gis") as calc:
+            with self.assertRaises(PermissionDenied):views.workspace(req)
+            calc.assert_not_called()
+        with patch.object(views,"access",return_value="tenant"),patch.object(views,"gf_has_perm",return_value=False):
+            with self.assertRaises(PermissionDenied):views.workspace(req)
+        with patch.object(views,"access",return_value="tenant"),patch.object(views,"gf_has_perm",return_value=True), \
+                patch.object(views,"get_object_or_404",return_value=SimpleNamespace(contract_id=uuid4())):
+            with self.assertRaises(PermissionDenied):views.workspace(req,uuid4())
+
+    def test_templates_compile(self):
+        for name in ("design","design_paper","detail","layout","panel"):
+            get_template("geoflow_ops/estimates/"+name+".html")

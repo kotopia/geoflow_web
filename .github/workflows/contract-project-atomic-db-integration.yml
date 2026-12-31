@@ -6,6 +6,15 @@ on:
       - release/stabilized-deploy
     paths:
       - geoflow_ops/forms.py
+      - geoflow_ops/services/design_estimates.py
+      - geoflow_ops/services/estimates.py
+      - geoflow_ops/views_estimates.py
+      - geoflow_ops/test_design_estimates.py
+      - geoflow_ops/templates/geoflow_ops/estimates/**
+      - geoflow_ops/static/geoflow_ops/js/design-estimates.js
+      - scripts/ci/test_project_policy.py
+      - scripts/ci/render_design_estimates.py
+      - scripts/ci/test_design_estimates_browser.cjs
       - geoflow_ops/views_projects.py
       - geoflow_ops/views_contracts.py
       - scripts/ops/activate_contract_project_policy.py
@@ -26,6 +35,15 @@ on:
       - release/stabilized-deploy
     paths:
       - geoflow_ops/forms.py
+      - geoflow_ops/services/design_estimates.py
+      - geoflow_ops/services/estimates.py
+      - geoflow_ops/views_estimates.py
+      - geoflow_ops/test_design_estimates.py
+      - geoflow_ops/templates/geoflow_ops/estimates/**
+      - geoflow_ops/static/geoflow_ops/js/design-estimates.js
+      - scripts/ci/test_project_policy.py
+      - scripts/ci/render_design_estimates.py
+      - scripts/ci/test_design_estimates_browser.cjs
       - geoflow_ops/views_projects.py
       - geoflow_ops/views_contracts.py
       - scripts/ops/activate_contract_project_policy.py
@@ -111,11 +129,16 @@ jobs:
           python scripts/ci/render_project_policy.py
           npm install --prefix /tmp/project-policy-browser --no-save playwright@1.55.0
           NODE_PATH=/tmp/project-policy-browser/node_modules node scripts/ci/test_project_policy_browser.cjs
+          python scripts/ci/render_design_estimates.py
+          NODE_PATH=/tmp/project-policy-browser/node_modules node scripts/ci/test_design_estimates_browser.cjs
 
       - name: Upload project UI evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: project-policy-screenshots
-          path: artifacts/project-policy/*.png
+          path: |
+            artifacts/project-policy/*.png
+            artifacts/project-policy/design/*.png
+            artifacts/project-policy/design/print.pdf
           if-no-files-found: ignore
