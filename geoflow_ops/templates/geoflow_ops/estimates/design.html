@@ -1,0 +1,107 @@
+{% extends "geoflow_ops/estimates/layout.html" %}
+{% load static humanize l10n %}
+{% block page %}
+<div class="d-flex align-items-center justify-content-between flex-wrap mb-3">
+  <h1 class="h3 mb-0">{{ heading }} 작성</h1>
+  <a class="btn btn-outline-secondary" href="?mode=edit&kind={{ kind }}&pricing=manual{% if source %}&source={{ source.pk }}{% endif %}">직접 입력 방식</a>
+</div>
+{% if current %}
+<form method="get" class="d-flex gap-2 mb-3">
+  <input type="hidden" name="mode" value="edit"><input type="hidden" name="pricing" value="gis">
+  <label class="visually-hidden" for="basis">작성 기준</label>
+  <select id="basis" name="source" class="form-select">{% for doc in sources %}<option value="{{ doc.pk }}" {% if doc.pk == source.pk %}selected{% endif %}>{{ doc }} · {{ doc.total|intcomma }}원</option>{% endfor %}</select><button class="btn btn-outline-primary">불러오기</button>
+</form>
+{% endif %}
+<form id="gis-design" method="post" class="no-print">
+  {% csrf_token %}
+  <input type="hidden" name="pricing" value="gis"><input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="action" value="{% if contract %}{{ kind }}{% else %}save{% endif %}">
+  <input type="hidden" name="source" value="{{ source.pk }}"><input type="hidden" name="previous" value="{{ current.pk }}">
+  <input type="hidden" name="design_data">
+  <div class="card"><div class="card-body">
+    <div class="row g-3">
+      <label class="col-md-5">사업명<input class="form-control" data-key="project" maxlength="160" required></label>
+      <label class="col-md-4">용역명<input class="form-control" data-key="service" maxlength="160" required></label>
+      <label class="col-md-3">수신처<input class="form-control" data-key="recipient" maxlength="160" required></label>
+    </div>
+  </div></div>
+  <nav class="nav nav-pills gap-1 mb-3 flex-wrap" id="design-nav" aria-label="설계내역서 화면">
+    <button type="button" class="nav-link active" data-tab="input">설계 개요</button>
+    <button type="button" class="nav-link" data-tab="총괄내역서">총괄내역서</button>
+    <button type="button" class="nav-link" data-tab="일위대가">일위대가</button>
+    <button type="button" class="nav-link" data-tab="basis">산출근거</button>
+    <button type="button" class="nav-link" data-tab="labor">노임단가</button>
+    <button type="button" class="nav-link" data-tab="material">재료비 및 기계비</button>
+    <button type="button" class="nav-link" data-tab="review">성과심사비</button>
+    <button type="button" class="nav-link" data-tab="preview">문서 미리보기</button>
+  </nav>
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <section data-pane="input">
+        <div class="card"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center"><h2 class="h5">시설물 및 작업량</h2><button class="btn btn-outline-primary btn-sm" type="button" id="add-facility">+ 시설물 추가</button></div>
+          <div id="facilities"></div>
+          <p class="small text-muted mb-0">도로는 제공 원본의 기타 선형 조사·DB 편집만 적용합니다. 도로 면적·도로대장 전용 품셈은 별도 기준이 필요합니다.</p>
+        </div></div>
+        <div class="card"><div class="card-body">
+          <h2 class="h5">공통 작업량 · 중복 방지</h2>
+          <p class="small text-muted">단일 시설물은 연장을 자동 연결합니다. 복수 시설물은 실제 중복을 제외한 기준점과 실내·현지 심사 대상 연장을 직접 확인해 입력하세요.</p>
+          <div class="row g-3">
+            <label class="col-md-6">기준점 대상 고유 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="point_length"></label>
+            <label class="col-md-6">실내 심사 대상 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_length"></label>
+            <label class="col-md-6">지하시설물 현지 검측 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_buried"></label>
+            <label class="col-md-6">도로 현지 검측 연장 (km)<input type="number" min="0" step=".001" class="form-control" data-key="review_road"></label>
+            <label class="col-md-6">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
+            <label class="col-md-6">점간거리 (m)<input type="number" min="1" step=".001" class="form-control" data-key="spacing"></label>
+          </div>
+          <h3 class="h6 mt-3">기준점 지형 비율 (%)</h3><div class="row g-2" id="point-terrain"></div>
+          <h3 class="h6 mt-3">공통 도면 지형 비율 (%)</h3><div class="row g-2" id="map-terrain"></div>
+        </div></div>
+        <div class="card"><div class="card-body"><h2 class="h5">적용 요율 · 품셈</h2>
+          <div class="row g-3">
+            <label class="col-6">제경비 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="overhead"></label>
+            <label class="col-6">기술료 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="fee"></label>
+          </div><p class="text-muted small mt-2 mb-0">품셈 기준 · 2026년 제공 원본, 축척 1:1,000. 공동구축 건수는 실제 공동 측량 시설물만 적용합니다.</p>
+        </div></div>
+      </section>
+      <section data-pane="labor" hidden><div class="card"><div class="card-body"><h2 class="h5">연도별 노임단가</h2><div id="rate-year"></div><div id="labor-rates" class="row g-3"></div></div></div></section>
+      <section data-pane="material" hidden><div class="card"><div class="card-body"><h2 class="h5">재료비 및 기계비</h2><div id="material-rates" class="row g-3"></div></div></div></section>
+      <section data-pane="review" hidden><div class="card"><div class="card-body"><h2 class="h5">성과심사 단가</h2><div id="review-rates" class="row g-3"></div></div></div></section>
+      <div class="card" id="design-result" hidden><div class="card-body" id="design-result-body"></div></div>
+    </div>
+    <aside class="col-xl-4">
+      <div class="card"><div class="card-body">
+        <div class="rounded p-3 text-white" style="background:#176c75"><div>최종 적용금액</div><strong class="h2 d-block my-2" id="design-total">—</strong><small>성과심사비 포함 · 10만 원 미만 절사</small></div>
+        <div class="mt-3" id="design-costs"></div>
+        <p id="design-error" class="text-danger small" role="alert"></p>
+        <button class="btn btn-outline-primary w-100 mb-2" type="button" id="calculate-design">산식 확인</button>
+        <div class="d-flex gap-2 mb-3">
+          <button type="button" id="export-design" class="btn btn-outline-success flex-fill">Excel 출력</button>
+          <button type="button" id="print-design" class="btn btn-outline-secondary flex-fill">인쇄 / PDF</button>
+        </div>
+        <label class="w-100">{% if current %}변경 사유{% else %}비고{% endif %}<textarea name="note" class="form-control" maxlength="1500" {% if current %}required{% endif %}>{{ source.snapshot.note }}</textarea></label>
+        {% if kind == 'base' %}<label class="mt-2">기준일<input name="day" type="date" required value="{{ today|date:'Y-m-d' }}" class="form-control"></label>{% endif %}
+        {% if not owner %}
+          <details class="mt-3" id="registration"><summary>견적·계약 연결 정보 (저장 시)</summary>
+            <p class="text-muted small">설계 산식과 무관한 기존 견적 관리 필수 정보입니다.</p>
+            <label class="w-100 mb-2">거래처<select name="client" class="form-select"><option value="">선택</option>{% for c in clients %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></label>
+            <label class="w-100 mb-2">계약 회사<select name="org_unit" class="form-select"><option value="">선택</option>{% for c in companies %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></label>
+            <label class="w-100">발주 구분<select name="sector" class="form-select"><option value="">선택</option><option value="public">국가·지자체</option><option value="private">민간</option></select></label>
+            <input type="hidden" name="name">
+          </details>
+        {% endif %}
+        <button class="btn btn-primary mt-3 w-100" type="submit">설계내역 저장</button>
+        <a class="btn btn-light mt-2 w-100" href="{% if owner %}{{ request.path }}{% else %}{% url 'tenant:estimate_list' %}{% endif %}">취소</a>
+      </div></div>
+    </aside>
+  </div>
+</form>
+<div class="design-print-only" id="design-print"></div>
+{{ design_inputs|json_script:"design-inputs" }}
+{{ facilities|json_script:"design-types" }}
+{{ point_terrain|json_script:"design-pt" }}
+{{ db_terrain|json_script:"design-db" }}
+{{ rates|json_script:"design-rates" }}
+{{ rate_sets|json_script:"design-rate-sets" }}
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}"></script>{% endblock %}

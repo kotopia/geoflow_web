@@ -3,7 +3,7 @@
 <div class="d-flex flex-wrap gap-2 my-3 align-items-center">
   {% if current %}<strong class="me-auto">{{ current }} · {{ current.total|intcomma }}원</strong>{% endif %}
   {% if origin %}<a href="{% url 'tenant:estimate_detail' origin.id %}" class="btn btn-sm btn-outline-secondary">원본 견적</a>{% endif %}
-  {% if editable %}<a href="{{ bills }}?mode=edit" class="btn btn-sm btn-primary">{% if current %}+ 설계변경{% else %}최초 내역 등록{% endif %}</a>{% endif %}
+  {% if editable %}<a href="{{ bills }}?mode=edit" class="btn btn-sm btn-primary">{% if current %}+ 설계변경{% else %}최초 내역 등록{% endif %}</a> <a href="{{ bills }}?mode=edit&pricing=gis" class="btn btn-sm btn-outline-primary">GIS 산식</a>{% endif %}
 </div>
 {% for r in versions %}{% if r.kind != 'kickoff' %}
   <a class="d-flex flex-wrap gap-2 border-top py-2" href="{{ bills }}?version={{ r.pk }}">

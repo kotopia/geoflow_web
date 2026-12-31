@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 import re
+import json
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
@@ -12,6 +13,7 @@ from django.utils import timezone
 from ..forms import ContractForm
 from ..models import Contract, Estimate, EstimateRevision as Revision, MyOrgUnit, Partner, ProcessEvent
 from ..process_workflow import default_stage_for_event
+from . import design_estimates
 from .contract_project_pair import create_project_for_new_contract, policy_ext
 
 VAT = {"add": "부가세 별도 10%", "in": "부가세 포함", "none": "면세"}
@@ -101,6 +103,27 @@ def calculate(data):
         total=total,
         note=field(data.get("note"), "비고", 1500, required=False),
     )
+
+
+
+def calculate_gis(data):
+    """Only fixed server pricing is accepted; posted totals are ignored."""
+    raw = data.get("design_data", "")
+    check(len(raw) <= 32000, "설계 입력 크기를 확인하세요.")
+    try:
+        inputs = json.loads(raw)
+    except (ValueError, TypeError):
+        raise ValidationError("설계 입력을 확인하세요.")
+    result, _ = design_estimates.build(inputs)
+    result["note"] = field(data.get("note"), "비고", 1500, required=False)
+    return result
+
+
+def pricing(data, kind):
+    if data.get("pricing") == "gis":
+        check(kind in ("design", "base", "change"), "설계 산식은 설계 및 계약 내역에만 적용합니다.")
+        return calculate_gis(data)
+    return calculate(data)
 
 
 def comparison(previous, current):
@@ -198,7 +221,11 @@ def event(alias, contract, actor, revision, code):
 
 
 def new_estimate(alias, data):
-    estimate = Estimate(name=field(data.get("name"), "건명"), sector=data.get("sector"))
+    name = data.get("name")
+    if data.get("pricing") == "gis":
+        inputs = calculate_gis(data)["design"]["inputs"]
+        name = " ".join((inputs["project"], inputs["service"]))[:160]
+    estimate = Estimate(name=field(name, "건명"), sector=data.get("sector"))
     check(estimate.sector in dict(Estimate._meta.get_field("sector").choices), "발주 구분을 선택하세요.")
     estimate.code = f"Q-{timezone.localdate():%Y}-{estimate.pk.hex[:8].upper()}"
     for model, key in ((Partner, "client"), (MyOrgUnit, "org_unit")):
@@ -299,7 +326,7 @@ def update_estimate(alias, pk, data, actor):
                 except ValueError:
                     raise ValidationError("견적 유효기한을 확인하세요.")
             snapshot = dict(
-                calculate(data),
+                pricing(data, kind),
                 **parties(estimate),
                 basis=str(source) if source else "",
                 valid_until=validity or "",
@@ -358,7 +385,7 @@ def update_contract(alias, pk, data, actor):
             return contract, revision
         if action == "base":
             check(not current, "이미 최초 내역이 있습니다.")
-            snapshot = dict(calculate(data), **parties(contract))
+            snapshot = dict(pricing(data, "base"), **parties(contract))
             check(snapshot["total"] == contract.amount, "최초 내역 합계를 현재 계약금액과 맞춰 주세요.")
             revision = save_version(alias, contract, "base", snapshot, actor, day=effective_date(data))
             mark_managed(alias, contract, contract.amount)
@@ -372,7 +399,7 @@ def update_contract(alias, pk, data, actor):
             source = selected(
                 change_sources(alias, contract), data.get("source"), ("design", "base", "change")
             )
-            snapshot = dict(calculate(data), **parties(contract), basis=str(source))
+            snapshot = dict(pricing(data, "change"), **parties(contract), basis=str(source))
             check(snapshot["note"], "변경 사유를 입력하세요.")
             revision = save_version(
                 alias, contract, "change", snapshot, actor, previous=current, source=source

@@ -10,6 +10,16 @@
 .estimate .form-label {font-weight:500}
 .estimate .selected {background:rgba(59,125,221,.09);box-shadow:inset 3px 0 #3b7ddd}
 .estimate .multiline {white-space:pre-wrap}
+.design-print-only {display:none}
+@media print {
+  .design-print-only {display:block}
+  .estimate .design-print-only .table-responsive {overflow:visible!important}
+  .estimate .design-print-only table {font-size:9pt;width:100%;table-layout:auto}
+  .estimate .document td {white-space:normal;overflow-wrap:anywhere}
+}
+{% if design_inputs or s.design and rev.kind == 'design' %}
+@media print {@page {size:A4 landscape;margin:12mm}}
+{% endif %}
 @media print {
   @page {size:A4;margin:14mm}
   body, .main, main.content, .wrapper {display:block!important;background:white!important;width:100%!important;margin:0!important;padding:0!important}

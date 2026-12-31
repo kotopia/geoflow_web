@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError
 from django.db.models import Count, OuterRef, Q, Subquery
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,7 +15,7 @@ from control.gf_authz.permissions import gf_has_perm
 
 from .forms import ContractForm
 from .models import Contract, Estimate, EstimateRevision as Revision, MyOrgUnit, Partner
-from .services import estimates as service
+from .services import estimates as service, design_estimates as design
 from .services.contract_access import can_read_contract_documents
 from .services.entity_access import require_tenant_context, authorize_scope_read, authorize_scope_write
 from .utils.ctr_utils import next_contract_code
@@ -108,11 +108,51 @@ def write(request, alias, pk, is_contract):
     return JsonResponse({"url": url})
 
 
+def rate_sets(alias):
+    """Reuse explicitly selected prior tenant rates; never infer official rates."""
+    default = design.default_inputs()
+    sets = [{k: default[k] for k in ("year", "rate_source", "rates")}]
+    snapshots = (Revision.objects.using(alias).filter(
+        kind="design", estimate_id__isnull=False, snapshot__design__schema=1
+    ).order_by("-created_at").values_list("snapshot", flat=True)[:50])
+    for snapshot in snapshots:
+        inputs = snapshot["design"]["inputs"]
+        rate_set = {k: inputs[k] for k in ("year", "rate_source", "rates")}
+        if rate_set not in sets:
+            sets.append(rate_set)
+    return sets
+
+
+def design_xlsx(snapshot):
+    try:
+        content = design.workbook(snapshot)
+    except ValidationError as exc:
+        return JsonResponse({"error": " ".join(exc.messages)}, status=409)
+    response = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = 'attachment; filename="design-estimate.xlsx"'
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def workspace(request, pk=None, *, contract=False):
     alias = access(request, pk if contract else None)
     if request.method == "POST":
+        if request.POST.get("action") in ("preview_gis", "preview_gis_xlsx"):
+            if not gf_has_perm(request, "contracts.edit"):
+                raise PermissionDenied
+            if pk and not contract:
+                owner = get_object_or_404(Estimate.objects.using(alias), pk=pk)
+                if owner.contract_id:
+                    raise PermissionDenied
+            try:
+                snapshot = service.calculate_gis(request.POST)
+            except ValidationError as exc:
+                return JsonResponse({"error": " ".join(exc.messages)}, status=400)
+            if request.POST["action"] == "preview_gis_xlsx":
+                return design_xlsx(snapshot)
+            return JsonResponse({k: snapshot["design"][k] for k in ("sheets", "total")})
         return write(request, alias, pk, contract)
     owner = (
         get_object_or_404(
@@ -170,6 +210,23 @@ def workspace(request, pk=None, *, contract=False):
             heading=dict(Revision.KINDS)[kind],
             sources=qs.defer("snapshot") if current else [],
         )
+        # Existing manually priced designs remain editable in the legacy editor.
+        # A GIS snapshot can also be explicitly selected for a contract change.
+        use_gis = kind == "design" and (not source or source.snapshot.get("design"))
+        if contract and request.GET.get("pricing") == "gis":
+            use_gis = True
+        if request.GET.get("pricing") == "manual":
+            use_gis = False
+        if use_gis:
+            context.update(
+                design_inputs=(source.snapshot["design"]["inputs"]
+                               if source and source.snapshot.get("design") else design.default_inputs()),
+                facilities=design.FACILITIES, point_terrain=design.PT, db_terrain=design.DB,
+                rates=design.PRICES,
+                rate_sets=rate_sets(alias) if not contract else [],
+
+            )
+            return render(request, ROOT + "design.html", context)
     elif mode == "transfer" and not contract and pk and owner.status == "won":
         if not context["can_create"]:
             raise PermissionDenied
@@ -193,6 +250,10 @@ def workspace(request, pk=None, *, contract=False):
         context.update(rev=revision)
         if revision:
             snapshot = revision.snapshot
+            if request.GET.get("format") == "xlsx":
+                if revision.kind != "design" or not snapshot.get("design"):
+                    raise Http404
+                return design_xlsx(snapshot)
             context.update(s=snapshot, tax_label=service.VAT.get(snapshot.get("vat")))
             if revision.previous_id:
                 previous = qs.get(id=revision.previous_id)
