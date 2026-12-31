@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import QueryDict
+from django.http import HttpResponse, QueryDict
 from django.template.loader import get_template
 from django.test import SimpleTestCase, RequestFactory
 from openpyxl import load_workbook
@@ -134,6 +134,24 @@ class DesignTests(SimpleTestCase):
         with patch.object(views,"access",return_value="tenant"),patch.object(views,"gf_has_perm",return_value=True), \
                 patch.object(views,"get_object_or_404",return_value=SimpleNamespace(contract_id=uuid4())):
             with self.assertRaises(PermissionDenied):views.workspace(req,uuid4())
+
+    def test_new_design_get_invokes_workspace_and_selects_gis_template(self):
+        req = RequestFactory().get("/estimates/new/", {"kind": "design"})
+        req.user = SimpleNamespace(is_authenticated=True)
+        with patch.object(views, "access", return_value="tenant"), \
+                patch.object(views, "gf_has_perm", return_value=True), \
+                patch.object(views.Partner.objects, "using"), \
+                patch.object(views.MyOrgUnit.objects, "using"), \
+                patch.object(views, "rate_sets", return_value=[]) as rates, \
+                patch.object(views, "render", return_value=HttpResponse()) as render:
+            response = views.workspace(req)
+        self.assertEqual(response.status_code, 200)
+        rates.assert_called_once_with("tenant")
+        render.assert_called_once()
+        _, template, context = render.call_args.args
+        self.assertEqual(template, "geoflow_ops/estimates/design.html")
+        self.assertEqual(context["design_inputs"], design.default_inputs())
+        self.assertEqual(context["facilities"], design.FACILITIES)
 
     def test_templates_compile(self):
         for name in ("design","design_paper","detail","layout","panel"):

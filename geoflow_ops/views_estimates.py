@@ -231,8 +231,8 @@ def workspace(request, pk=None, *, contract=False):
         if not context["can_create"]:
             raise PermissionDenied
         quotes = qs.filter(kind="quote")
-        design = qs.filter(kind="design").first()
-        basis = design if owner.sector == "public" and design else quotes.first()
+        design_revision = qs.filter(kind="design").first()
+        basis = design_revision if owner.sector == "public" and design_revision else quotes.first()
         context.update(
             code=next_contract_code(alias),
             quotes=quotes.defer("snapshot"),
