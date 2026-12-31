@@ -20,6 +20,15 @@
       {% endif %}
 
       <li class="sidebar-header">계약</li>
+      {% url 'tenant:estimate_list' as estimate_url %}
+      {% if estimate_url %}
+        {% has_perm 'contracts.create' as estimate_create %}
+        {% has_perm 'contracts.view' as estimate_view %}
+        {% has_perm 'directory.view' as estimate_org %}
+        {% if estimate_create and estimate_view and estimate_org %}
+          <li class="sidebar-item"><a class="sidebar-link" href="{{ estimate_url }}" title="견적" aria-label="견적"><i class="align-middle" data-feather="clipboard"></i><span class="align-middle">견적</span></a></li>
+        {% endif %}
+      {% endif %}
       <li class="sidebar-item">
         <a href="#contract-menu" aria-controls="contract-menu" aria-expanded="false" data-bs-target="#contract-menu" data-bs-toggle="collapse" class="sidebar-link collapsed" title="계약정보" aria-label="계약정보"><i class="align-middle" data-feather="file-text"></i><span class="align-middle">계약정보</span></a>
         <ul id="contract-menu" class="sidebar-dropdown list-unstyled collapse" data-bs-parent="#sidebar"><li class="sidebar-item"><a class="sidebar-link" href="{% url 'tenant:contract_list' %}">계약리스트</a></li></ul>

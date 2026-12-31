@@ -381,7 +381,7 @@ class EnsureTenantAliasMiddleware:
 
 TENANT_PATH_PREFIXES = (
     '/',              # 루트가 테넌트 홈인 구조라면 포함
-    '/employees', '/contracts', '/partners', '/projects', '/maps',
+    '/employees', '/estimates', '/contracts', '/partners', '/projects', '/maps',
 )
 
 class CentralGuardMiddleware(MiddlewareMixin):
