@@ -12,7 +12,7 @@
     if (cls) e.className = cls;
     return e;
   };
-  let tab = 'input', result = null, inflight = 0;
+  let tab = 'input', result = null, inflight = 0, timer = null;
   function invalidate() {
     result = null;
     ++inflight;
@@ -20,6 +20,8 @@
     $('design-costs').replaceChildren();
     $('design-result-body').replaceChildren();
     $('design-print').replaceChildren();
+    clearTimeout(timer);
+    if (d.project && d.service && d.recipient) timer=setTimeout(preview,450);
   }
   function input(label, value, change, opts={}) {
     const wrapper = el('label', label, opts.cls || 'col-sm-4');
@@ -130,8 +132,8 @@
     wrap.append(t);section.append(wrap);return section;
   }
   function render(){
-    document.querySelectorAll('[data-pane]').forEach(e=>e.hidden=e.dataset.pane!==tab);
-    document.querySelectorAll('[data-tab]').forEach(e=>e.classList.toggle('active',e.dataset.tab===tab));
+    form.querySelectorAll('[data-pane]').forEach(e=>e.hidden=e.dataset.pane!==tab);
+    form.querySelectorAll('[data-tab]').forEach(e=>e.classList.toggle('active',e.dataset.tab===tab));
     const target=$('design-result-body');
     target.replaceChildren();
     $('design-result').hidden=tab==='input'||tab==='labor'||tab==='material';
@@ -145,21 +147,23 @@
       line.append(el('span',r[0]),el('b',money(r[1])));return line;
     }));
   }
-  document.querySelectorAll('[data-tab]').forEach(e=>e.onclick=()=>{tab=e.dataset.tab;render();});
+  form.querySelectorAll('[data-tab]').forEach(e=>e.onclick=()=>{tab=e.dataset.tab;render();});
   async function send(action) {
+    clearTimeout(timer);
     const id=++inflight; $('design-error').textContent='';
     const fd=new FormData(form);fd.set('design_data',JSON.stringify(d));
     if(action)fd.set('action',action);
     const resp=await fetch(location.pathname,{method:'POST',body:fd,redirect:'error'});
     const data=await resp.json();
-    if(id!==inflight)return null;
+    if(action && id!==inflight)return null;
     if(!resp.ok)throw new Error(data.error||'요청을 확인하세요.');
     return data;
   }
-  $('calculate-design').onclick=async()=>{
+  async function preview(){
     try{const data=await send('preview_gis');if(data){result=data;render();}}
     catch(e){$('design-error').textContent=e.message;}
-  };
+  }
+  $('calculate-design').onclick=preview;
   $('export-design').onclick=async()=>{
     const fd=new FormData(form);fd.set('design_data',JSON.stringify(d));fd.set('action','preview_gis_xlsx');
     const button=$('export-design');button.disabled=true;
@@ -195,4 +199,5 @@
     finally{button.disabled=false;}
   });
   render();
+  if (d.project && d.service && d.recipient) preview();
 })();
