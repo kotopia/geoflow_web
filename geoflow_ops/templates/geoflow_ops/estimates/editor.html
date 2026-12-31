@@ -1,0 +1,151 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% block title %}견적 작성 | GeoFlow{% endblock %}
+{% block content %}
+<style>
+#est label{display:block;font-size:.84rem;margin-bottom:.35rem}
+#est input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+#est .table input{min-width:7rem}
+#est summary{cursor:pointer}
+#est .nav-link{cursor:pointer}
+#est-status{font-size:.85rem}
+</style>
+<form id="est" method="post" autocomplete="off">
+{% csrf_token %}{{ form.revision }}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+<h1 class="h3 mb-0 me-auto">{% if pk %}견적 수정{% else %}견적 작성{% endif %} <small class="h5 text-muted">{{ org.label|default:org.name }}</small></h1>
+<a class="btn btn-light" href="{% url 'tenant:estimate_list' %}?org={{ org.pk }}">목록</a>
+{% if pk and not form.is_bound %}
+{% if result.design %}<a data-print class="btn btn-outline-primary" target="_blank" href="{% url 'tenant:estimate_document' org.pk pk 'design' %}">설계내역서 인쇄</a>{% endif %}
+{% if result.complete %}<a data-print class="btn btn-outline-primary" target="_blank" href="{% url 'tenant:estimate_document' org.pk pk 'quote' %}">견적서 인쇄</a>{% endif %}
+{% endif %}
+{% if can_save %}<button class="btn btn-primary" name="action" value="save">저장</button>{% endif %}
+</div>
+{% if form.errors %}<div class="alert alert-danger p-3" role="alert">{{ form.non_field_errors }}{% for field in form %}{% if field.errors %}{{ field.label }} {{ field.errors }}{% endif %}{% endfor %}</div>{% endif %}
+<div class="card"><div class="card-body row g-3">
+<div class="col-md-5"><label>용역명 {{ form.title }}</label></div>
+<div class="col-md-3"><label>수신처 {{ form.recipient }}</label></div>
+<div class="col-md-2"><label>견적일 {{ form.date }}</label></div>
+<div class="col-md-2"><label>시설물 {{ form.facility }}</label></div>
+<div class="col-md-4"><label>작성 방식 {{ form.mode }}</label></div>
+<div class="col-md-8 align-self-center" id="est-status" role="status">{% if pk and not form.is_bound %}저장된 견적입니다.{% endif %}</div>
+</div></div>
+<div class="card">
+<div class="card-header pb-0"><div class="nav nav-tabs" role="tablist">
+<button type="button" class="nav-link active" data-design data-bs-toggle="tab" data-bs-target="#work">사업물량</button>
+<button type="button" class="nav-link" data-design data-bs-toggle="tab" data-bs-target="#prices">연도별 단가</button>
+<button type="button" class="nav-link" id="quote-tab" data-bs-toggle="tab" data-bs-target="#quote">견적서</button>
+</div></div>
+<div class="card-body tab-content">
+<section class="tab-pane active" id="work">
+<div class="row g-3">{% for f in form.lines %}<div class="col-md-4"><label>{{ f.label }} {{ f }}</label></div>{% endfor %}
+<div class="col-6 col-md-3"><label>기준점 간격 (m) {{ form.spacing }}</label></div>
+<div class="col-6 col-md-3"><label>도면 면적 (㎢) {{ form.area }}</label></div>
+<div class="col-6 col-md-3"><label>제경비 (%) {{ form.overhead }}</label></div>
+<div class="col-6 col-md-3"><label>기술료 (%) {{ form.fee }}</label></div></div>
+{% for label,fields in form.terrain %}<h2 class="h5 mt-4">{{ label }} 지형 비율 <small class="text-muted">합계 100%</small></h2><div class="row g-2">
+{% for f in fields %}<div class="col-4 col-md-2"><label>{{ f.label }} {{ f }}</label></div>{% endfor %}
+</div>{% endfor %}
+</section>
+<section class="tab-pane" id="prices">
+<div class="row g-3 align-items-end mb-3">
+<div class="col-md-5"><label>등록 단가표 불러오기<select class="form-select" id="book"><option value="">현재 입력값 유지</option>
+{% for book in books %}<option value="{{ forloop.counter0 }}">{{ book.year }}년 · {% if book.created %}{{ book.created|date:"Y.m.d H:i:s" }}{% else %}2구역 엑셀 기본값{% endif %}</option>{% endfor %}
+</select></label></div>
+<div class="col-md-3"><label>단가 적용연도 {{ form.year }}</label></div>
+<div class="col-md-4"><label class="py-2">{{ form.register }} {{ form.register.label }}</label></div></div>
+<p class="text-muted">연도만 바꾸면 단가는 그대로 유지됩니다. 공표 단가를 직접 확인해 입력하세요. 단가표는 이 회사의 내 견적에서 재사용할 수 있습니다.</p>
+<div class="row g-3">{% for f in form.rates %}<div class="col-6 col-lg-3"><label>{{ f.label }} (원) {{ f }}</label></div>{% endfor %}</div>
+</section>
+<section class="tab-pane" id="quote">
+<p class="text-muted" id="qty-hint">사업물량을 공유합니다. 제출 단가는 별도로 입력하며 비워 두면 작성 중으로 저장됩니다.</p>
+<div class="table-responsive"><table class="table text-end align-middle text-nowrap">
+<thead><tr><th class="text-start">내용</th><th>단위</th><th>수량</th><th>제출 단가 (원)</th><th>금액 (원)</th></tr></thead>
+<tbody>{% for key,label,unit,qty,price in form.pricing %}
+<tr data-item="{{ key }}"><td class="text-start">{{ label }}</td><td data-unit="{{ unit }}">{{ unit }}</td>
+<td><span data-direct>{{ qty }}</span><span data-linked></span></td><td>{{ price }}</td><td data-value>—</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="text-muted">부가세 별도 · 합계는 만 원 단위로 절사합니다.</p>
+<label>특이사항 {{ form.note }}</label>
+</section>
+</div></div>
+<div class="card"><div class="card-body" id="est-result">{% include "geoflow_ops/estimates/_result.html" %}</div></div>
+</form>
+{{ books|json_script:"est-books" }}
+{{ result.quote|json_script:"est-quote" }}
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const form = document.getElementById('est');
+  const field = name => form.elements.namedItem(name);
+  const books = JSON.parse(document.getElementById('est-books').textContent);
+  const status = document.getElementById('est-status');
+  const output = document.getElementById('est-result');
+  const direct = () => field('mode').value === 'direct';
+  function sync(items) {
+    const standalone = direct();
+    form.querySelectorAll('[data-design]').forEach(el => el.hidden = standalone);
+    if (standalone && !document.getElementById('quote-tab').classList.contains('active')) {
+      document.getElementById('quote-tab').click();
+    }
+    document.getElementById('qty-hint').textContent = standalone ?
+      '필요한 항목의 수량과 제출 단가를 입력하세요.' : '수량은 사업물량과 연동됩니다. 제출 단가가 비어 있으면 작성 중으로 저장됩니다.';
+    form.querySelectorAll('[data-item]').forEach(tr => {
+      const row = items.find(r => r.key === tr.dataset.item);
+      tr.hidden = !standalone && !row && items.length > 0;
+      tr.querySelector('[data-direct]').hidden = !standalone;
+      tr.querySelector('[data-linked]').textContent = standalone ? '' : (row?.qty ?? '');
+      const unit = tr.querySelector('[data-unit]');
+      unit.textContent = row?.unit ?? unit.dataset.unit;
+      tr.querySelector('[data-value]').textContent = row?.amount == null ? '—' : Number(row.amount).toLocaleString('ko-KR');
+    });
+  }
+  let timer, version = 0, abort;
+  function refresh() {
+    const ticket = ++version;
+    clearTimeout(timer);
+    abort?.abort();
+    form.querySelectorAll('[data-print]').forEach(el => el.hidden = true);
+    status.textContent = '계산 중…';
+    output.hidden = true;
+    form.querySelectorAll('[data-value]').forEach(el => el.textContent = '—');
+    timer = setTimeout(async () => {
+      abort = new AbortController();
+      const data = new FormData(form);
+      data.set('action','preview');
+      try {
+        const response = await fetch(location.href, {method:'POST', body:data, signal:abort.signal});
+        const answer = await response.json();
+        if (ticket !== version) return;
+        if (!response.ok) {
+          status.textContent = answer.error || '입력값을 확인하세요.';
+          sync([]);
+          return;
+        }
+        output.innerHTML = answer.html;
+        output.hidden = false;
+        sync(answer.items);
+        status.textContent = '변경사항이 있습니다. 저장 후 인쇄할 수 있습니다.';
+      } catch (e) {
+        if (ticket === version) { status.textContent = '계산에 실패했습니다. 입력값은 유지됩니다.'; sync([]); }
+      }
+    }, 380);
+  }
+  document.getElementById('book').addEventListener('change', event => {
+    if (!event.target.value) return;
+    const book = books[Number(event.target.value)];
+    field('year').value = book.year;
+    Object.entries(book.prices).forEach(([key,value]) => field(key).value = value);
+    event.target.value = '';
+    refresh();
+  });
+  field('mode').addEventListener('change', () => sync([]));
+  form.addEventListener('input', refresh);
+  form.addEventListener('invalid', event => {
+    const pane = event.target.closest('.tab-pane');
+    if (pane) form.querySelector('[data-bs-target="#'+pane.id+'"]').click();
+  }, true);
+  sync(JSON.parse(document.getElementById('est-quote').textContent) || []);
+})();
+</script>
+{% endblock %}

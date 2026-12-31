@@ -1,3 +1,4 @@
+import os
 from . import views_saved_filters, contract_sheet_api
 from django.urls import path
 from . import views_contracts, views_projects, views_employees, views_catalog, views_myinfo, views_uploads, views_events, views_workboard, views_contract_access, views_calendar
@@ -142,3 +143,14 @@ urlpatterns = [
     path("api/events/delete/<uuid:event_id>/", views_events.delete_event, name="event_delete"),
     path("events/ui/modal/", security_views.event_modal_ui, name="event_modal_ui"),
 ]
+
+# Enable only after tenant migration 0086 has been applied.
+if os.environ.get("GEOFLOW_ESTIMATES_ENABLED") == "1":
+    from . import views_estimates
+
+    urlpatterns += [
+        path("estimates/", views_estimates.listing, name="estimate_list"),
+        path("estimates/<uuid:org_id>/new/", views_estimates.editor, name="estimate_new"),
+        path("estimates/<uuid:org_id>/<uuid:pk>/", views_estimates.editor, name="estimate_edit"),
+        path("estimates/<uuid:org_id>/<uuid:pk>/<str:kind>/", views_estimates.document, name="estimate_document"),
+    ]

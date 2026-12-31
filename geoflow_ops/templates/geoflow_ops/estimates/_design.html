@@ -1,0 +1,41 @@
+{% load humanize %}
+<section class="table-responsive">
+<h3 class="h5 mb-3">총괄내역서 <small class="text-muted">단위 원</small></h3>
+<table class="table table-sm text-end text-nowrap">
+  <thead><tr><th class="text-start">공정</th><th>수량</th><th>단위</th><th>일위대가</th><th>재료비</th><th>노무비</th><th>경비</th><th>금액</th></tr></thead>
+  <tbody>
+  {% for row in result.design.rows %}
+  <tr><td class="text-start">{{ row.label }}</td><td>{{ row.qty }}</td><td>{{ row.unit }}</td><td>{{ row.price|intcomma }}</td>
+  {% for n in row.amounts %}<td>{{ n|intcomma }}</td>{% endfor %}<td>{{ row.total|intcomma }}</td></tr>
+  {% endfor %}
+  <tr class="fw-bold"><td class="text-start" colspan="4">비목별 합계</td>{% for n in result.design.totals %}<td>{{ n|intcomma }}</td>{% endfor %}<td></td></tr>
+  {% for label,n in result.design.summary %}<tr><td class="text-start" colspan="7">{{ label }}</td><td>{{ n|intcomma }}</td></tr>{% endfor %}
+  <tr class="table-primary fw-bold"><td colspan="7" class="text-start">적용금액 · 10만 원 단위 절사</td><td>{{ result.design.amount|intcomma }}</td></tr>
+  </tbody>
+</table>
+</section>
+<section class="est-details">
+<h3 class="h5 mt-4">산출근거 · 일위대가</h3>
+<p class="text-muted">4급 기준점 측량 및 지하시설물도 작성 · 1/1,000 · 2구역 산식</p>
+<div class="row mb-3">{% for label,n in result.design.basis %}<div class="col-6 col-lg-3 mb-2">{{ label }} <b>{{ n }}</b></div>{% endfor %}</div>
+{% for row in result.design.rows %}
+<details class="mb-2" {% if kind %}open{% endif %}>
+  <summary class="py-2 bg-light px-2">{{ row.label }} · 1{{ row.unit }}당 <strong>{{ row.price|intcomma }}원</strong></summary>
+  <p class="my-2 small">{{ row.basis }}</p>
+  {% if row.steps %}
+  <div class="table-responsive"><table class="table table-sm text-end small">
+  <thead><tr><th class="text-start">작업</th><th>연장 (m)</th><th>m/일</th><th>중급기술자</th><th>초급기술자</th><th>중급기능사</th><th>초급기능사</th></tr></thead>
+  <tbody>{% for label,length,speed,days in row.steps %}<tr><td class="text-start">{{ label }}</td><td>{{ length }}</td><td>{{ speed }}</td>{% for d in days %}<td>{{ d }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+  <div class="table-responsive"><table class="table table-sm text-end">
+  <thead><tr><th class="text-start">항목</th><th>투입량 (인일·일·개)</th><th>단가</th><th>금액</th></tr></thead>
+  <tbody>
+  {% for role,days,rate,value in row.labor %}<tr><td class="text-start">{{ role }}</td><td>{{ days|floatformat:"-6" }}</td><td>{{ rate|intcomma }}</td><td>{{ value|intcomma }}</td></tr>{% endfor %}
+  {% if row.costs.0 %}<tr><td class="text-start">표시핀</td><td>1</td><td>{{ row.costs.0|intcomma }}</td><td>{{ row.costs.0|intcomma }}</td></tr>{% endif %}
+  {% for label,days,rate,value in row.machines %}<tr><td class="text-start">{{ label }}</td><td>{{ days|floatformat:"-6" }}</td><td>{{ rate|floatformat:"-4g" }}</td><td>{{ value|intcomma }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</details>
+{% endfor %}
+<details {% if kind %}open{% endif %}><summary class="py-2 bg-light px-2">공공측량 성과심사비 · <strong>{{ result.design.review.amount|intcomma }}원</strong></summary>
+<table class="table table-sm"><tbody>{% for label,n in result.design.review.rows %}<tr><td>{{ label }}</td><td class="text-end">{{ n|intcomma }}</td></tr>{% endfor %}</tbody></table></details>
+</section>

@@ -1,0 +1,31 @@
+{% load humanize static %}
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<title>{{ inputs.title }} · {% if kind == 'design' %}설계내역서{% else %}견적서{% endif %}</title>
+<link rel="stylesheet" href="{% static 'control/css/light.css' %}">
+<style>
+@page {size:A4 portrait;margin:14mm}
+body{background:white;color:#172b42;font-size:13px}
+main{max-width:204mm;margin:0 auto;padding:1rem}
+h1{text-align:center;letter-spacing:.4em;margin:2rem 0}
+h2{font-size:1.2rem;line-height:1.6;overflow-wrap:anywhere}
+th{background:#f0f4fa}tr, details{break-inside:avoid}
+.table-responsive{overflow:visible} .table{font-size:12px;width:100%;white-space:normal!important}
+@media print{button{display:none}main{padding:0}.est-details{break-before:page}details>summary{list-style:none}}
+</style></head><body><main>
+<button type="button" class="btn btn-primary" onclick="window.print()">인쇄 / PDF 저장</button>
+<h1>{% if kind == 'design' %}설계내역서{% else %}견적서{% endif %}</h1>
+<div class="row mb-4"><div class="col">{{ inputs.date }}<br><strong>{{ inputs.recipient }} {% if inputs.recipient %}귀하{% endif %}</strong></div>
+<div class="col text-end">{{ org.name }} · {{ org.rep_name|default:"" }}<br>{{ org.biz_no|default:"" }}<br>{{ org.address|default:"" }}<br>{{ org.phone|default:"" }}</div></div>
+<h2>{{ inputs.title }}</h2>
+{% if kind == 'design' %}
+<p>{{ inputs.year }}년 단가 적용 · 제경비 {{ inputs.overhead }}% · 기술료 {{ inputs.fee }}%</p>
+{% include "geoflow_ops/estimates/_design.html" %}
+{% else %}
+<p class="fs-4">용역금액 <strong>{{ result.amount|intcomma }}원</strong> (부가세 별도)</p>
+<table class="table text-end"><thead><tr><th class="text-start">내용</th><th>단위</th><th>수량</th><th>단가</th><th>금액</th></tr></thead><tbody>
+{% for row in result.quote %}<tr><td class="text-start">{{ row.label }}</td><td>{{ row.unit }}</td><td>{{ row.qty }}</td><td>{{ row.price|intcomma }}</td><td>{{ row.amount|intcomma }}</td></tr>{% endfor %}
+<tr class="fw-bold"><td class="text-start" colspan="4">합계 (만 원 단위 절사)</td><td>{{ result.amount|intcomma }}</td></tr>
+</tbody></table>
+{% if inputs.note %}<h3 class="h5">특이사항</h3><p>{{ inputs.note|linebreaksbr }}</p>{% endif %}
+{% endif %}
+</main></body></html>

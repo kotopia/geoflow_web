@@ -1,0 +1,33 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load humanize %}
+{% block title %}견적 | GeoFlow{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0 me-auto">견적 <span class="h5 text-muted">Estimates</span></h1>
+  {% if org %}
+  <form method="get"><select name="org" class="form-select" aria-label="견적 회사" onchange="this.form.submit()">
+    {% for o in orgs %}<option value="{{ o.pk }}"{% if o.pk == org.pk %} selected{% endif %}>{{ o.label|default:o.name }}</option>{% endfor %}
+  </select></form>
+  <a href="{% url 'tenant:estimate_new' org.pk %}" class="btn btn-primary">+ 견적 작성</a>
+  {% endif %}
+</div>
+<div class="card">
+  <div class="card-header"><h2 class="card-title mb-0">내 견적 <span class="badge bg-primary ms-1">{{ page.paginator.count }}</span></h2></div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 text-nowrap">
+      <thead><tr><th>견적일</th><th>용역명</th><th>수신처</th><th class="text-end">설계금액</th><th class="text-end">견적금액 · VAT 별도</th><th>최종 수정</th></tr></thead>
+      <tbody>{% for id,title,recipient,day,design,quote,updated in page %}
+        <tr><td>{{ day }}</td><td><a href="{% url 'tenant:estimate_edit' org.pk id %}">{{ title }}</a></td>
+        <td>{{ recipient|default:"—" }}</td><td class="text-end">{% if design == None %}—{% else %}{{ design|intcomma }} 원{% endif %}</td>
+        <td class="text-end fw-bold">{% if quote == None %}<span class="badge bg-secondary">작성 중</span>{% else %}{{ quote|intcomma }} 원{% endif %}</td>
+        <td>{{ updated|date:"Y.m.d H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="6" class="text-center py-5 text-muted">{% if org %}등록된 견적이 없습니다. 견적 작성에서 시작하세요.{% else %}기업정보에 회사를 먼저 등록해 주세요.{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}<div class="card-footer text-center">
+    {% if page.has_previous %}<a href="?org={{ org.pk }}&page={{ page.previous_page_number }}">이전</a>{% endif %}
+    {{ page.number }} / {{ page.paginator.num_pages }}
+    {% if page.has_next %}<a href="?org={{ org.pk }}&page={{ page.next_page_number }}">다음</a>{% endif %}
+  </div>{% endif %}
+</div>
+{% endblock %}
