@@ -16,6 +16,15 @@ from django.db import connections,transaction,DatabaseError
 from geoflow_ops.models import Contract,Project
 from geoflow_ops.services.contract_project_pair import create_project_for_new_contract,create_project,save_project,save_contract
 from scripts.ops import activate_contract_project_policy as activation
+from importlib import import_module
+from types import SimpleNamespace
+from django.core.exceptions import PermissionDenied
+from django.http import QueryDict
+from django.test import RequestFactory, override_settings
+from control.middleware import _set_threadlocal
+from geoflow_ops.models import Estimate, EstimateRevision, MyOrgUnit, Partner, ProcessEvent
+from geoflow_ops.services import estimates
+from geoflow_ops.views_estimates import workspace
 
 DDL='''DROP SCHEMA IF EXISTS prj CASCADE; DROP SCHEMA IF EXISTS ctr CASCADE;
 CREATE SCHEMA ctr; CREATE SCHEMA prj;
@@ -143,4 +152,150 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):activation.validate(rows,target)
         with self.assertRaises(RuntimeError):activation.validate(rows*2,target)
 
-if __name__=='__main__':unittest.main(verbosity=2)
+
+class EstimateTests(unittest.TestCase):
+    def setUp(self):
+        context = override_settings(
+            DATABASE_ROUTERS=["control.db_router.TenantRouter"], CENTRAL_DB_ALIAS="default"
+        )
+        context.enable()
+        self.addCleanup(context.disable)
+        _set_threadlocal("tenant", False)
+        self.addCleanup(_set_threadlocal, None, True)
+        db = connections["tenant"]
+        with db.cursor() as cur:
+            cur.execute(DDL)
+            cur.execute("DROP SCHEMA IF EXISTS ops CASCADE; CREATE SCHEMA ops")
+        with db.schema_editor() as editor:
+            for model in (MyOrgUnit, Partner, ProcessEvent):
+                editor.create_model(model)
+        with db.cursor() as cur:
+            cur.execute(import_module("geoflow_ops.migrations.0086_estimates").SQL)
+        self.seed()
+
+    def seed(self):
+        company = MyOrgUnit.objects.using("tenant").create(name="Company")
+        client = Partner.objects.using("tenant").create(name="Client")
+        self.fields = dict(
+            action="save",
+            kind="design",
+            name="Example",
+            sector="public",
+            org_unit=company.pk,
+            client=client.pk,
+            item="A",
+            unit="m",
+            qty="2.355",
+            price="101",
+            adjustment="0",
+            vat="add",
+        )
+        self.transfer = dict(
+            action="transfer", code="C1", day="2026-01-01", amount="250", project_mode="SINGLE"
+        )
+
+    def data(self, **kw):
+        data = QueryDict(mutable=True)
+        data.update({k: str(v) for k, v in kw.items()})
+        return data
+
+    def estimate(self, owner=None, **kw):
+        return estimates.update_estimate(
+            "tenant", owner.pk if owner else None, self.data(**kw), "tester"
+        )
+
+    def contract(self, owner, **kw):
+        return estimates.update_contract("tenant", owner.pk, self.data(**kw), "tester")[1]
+
+    def test_design_conversion_and_revision(self):
+        e, d = self.estimate(**self.fields)
+        self.assertEqual(d.total, 260)
+        _, q = self.estimate(e, **dict(self.fields, kind="quote", source=d.pk, price="100"))
+        self.estimate(e, action="issue", revision=q.pk)
+        self.estimate(e, action="submit", revision=q.pk)
+        self.estimate(e, action="state", status="won")
+        c, _ = self.estimate(e, **self.transfer, source=d.pk, award=q.pk)
+        self.assertEqual(Project.objects.using("tenant").get().contract_id, c.pk)
+        base = estimates.latest(estimates.revisions("tenant", c))
+        self.assertEqual(
+            (base.source_id, base.snapshot["award_id"], base.snapshot["adjustment"]),
+            (d.pk, str(q.pk), -10),
+        )
+        with self.assertRaises(ValidationError):
+            self.estimate(e, **self.transfer, source=d.pk)
+        changes = dict(
+            self.fields, action="change", source=d.pk, previous=base.pk, note="reason", qty="3"
+        )
+        a = self.contract(c, **changes)
+        b = self.contract(c, **changes)
+        self.assertEqual(Contract.objects.using("tenant").get().amount, 250)
+        self.contract(c, action="apply", previous=base.pk, revision=a.pk, day="2026-01-02")
+        with self.assertRaises(ValidationError):
+            self.contract(c, action="apply", previous=a.pk, revision=b.pk, day="2026-01-02")
+        self.assertEqual(Contract.objects.using("tenant").get().amount, 333)
+        self.assertEqual(ProcessEvent.objects.using("tenant").count(), 2)
+        self.assertEqual(EstimateRevision.objects.using("tenant").get(pk=d.pk).total, 260)
+        with self.assertRaises(ValidationError):
+            save_contract("tenant", c, "SINGLE")
+        bundle = self.contract(
+            c, action="kickoff", previous=a.pk, docs="lead", lead="name", day="2026-01-02"
+        )
+        self.assertEqual(bundle.snapshot["docs"][0]["body"], "name")
+
+    def test_private_quote_scope_and_atomic_failure(self):
+        e, q = self.estimate(**dict(self.fields, kind="quote", sector="private"))
+        other, d = self.estimate(**self.fields)
+        self.estimate(e, action="state", status="won")
+        with self.assertRaises(ValidationError):
+            self.estimate(e, **self.transfer, source=d.pk, award=q.pk)
+        with patch.object(estimates, "event", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.estimate(e, **self.transfer, source=q.pk, award=q.pk)
+        self.assertFalse(Contract.objects.using("tenant").exists())
+        self.assertFalse(Project.objects.using("tenant").exists())
+        c, _ = self.estimate(e, **self.transfer, source=q.pk, award=q.pk)
+        self.assertEqual(c.amount, 250)
+        self.estimate(other, action="state", status="won")
+        self.estimate(other, **dict(self.transfer, code="C2"), source=d.pk)
+
+    def test_concurrent_conversion_creates_one_contract(self):
+        e, d = self.estimate(**self.fields)
+        self.estimate(e, action="state", status="won")
+        barrier = threading.Barrier(2)
+
+        def convert(i):
+            _set_threadlocal("tenant", False)
+            try:
+                barrier.wait(timeout=10)
+                self.estimate(e, **dict(self.transfer, code=f"C{i}"), source=d.pk)
+                return True
+            except ValidationError:
+                return False
+            finally:
+                connections["tenant"].close()
+                _set_threadlocal(None, True)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(convert, range(2))), 1)
+        self.assertEqual(Contract.objects.using("tenant").count(), 1)
+        self.assertEqual(Project.objects.using("tenant").count(), 1)
+
+    def test_malformed_and_unauthorized(self):
+        for qty in ("NaN", "-3", "1e100", "1.0001"):
+            with self.assertRaises(ValidationError):
+                self.estimate(**dict(self.fields, qty=qty))
+        self.assertFalse(Estimate.objects.using("tenant").exists())
+        req = RequestFactory().post("/", self.transfer)
+        req.user = SimpleNamespace(is_authenticated=True, get_username=lambda: "user")
+        req.session = {"tenant_db_alias": "tenant", "gf_perms": ["contracts.view"]}
+        with self.assertRaises(PermissionDenied):
+            workspace(req)
+        req.session["gf_perms"].append("contracts.edit")
+        with self.assertRaises(PermissionDenied):
+            workspace(req)
+        req.session["tenant_db_alias"] = "default"
+        with self.assertRaises(PermissionDenied):
+            workspace(req)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

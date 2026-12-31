@@ -19,6 +19,7 @@ BUDGETS = ("webgisapp", "0066_contract_budgets")
 CATEGORIES = ("webgisapp", "0068_finance_categories")
 DIRECT = ("webgisapp", "0070_finance_direct_links")
 SYNC = ("webgisapp", "0084_clobe_sync")
+ESTIMATES = ("webgisapp", "0086_estimates")
 MEMOS = ("webgisapp", "0082_clobe_memos")
 CLOBE = ("webgisapp", "0080_clobe_review")
 GROUPS = ("webgisapp", "0078_contract_settlement")
@@ -187,6 +188,17 @@ def verify_invoice_source(connection):
         cur.execute("SELECT source_item_name,source_note FROM fin.tax_invoices LIMIT 0")
 
 
+def verify_estimates(connection):
+    from geoflow_ops.models import Estimate, EstimateRevision
+
+    if ESTIMATES not in MigrationExecutor(connection).recorder.applied_migrations():
+        raise CommandError("Estimate migration was not recorded")
+    with connection.cursor() as cur:
+        for model in (Estimate, EstimateRevision):
+            fields = ", ".join(connection.ops.quote_name(f.column) for f in model._meta.fields)
+            cur.execute(f"SELECT {fields} FROM {model._meta.db_table} LIMIT 0")
+
+
 class Command(BaseCommand):
     help = "Check active tenant finance schemas. Apply the approved finance migrations with per-tenant backups."
 
@@ -220,6 +232,8 @@ class Command(BaseCommand):
             self.activate(tenants, MEMOS, verify_memos, options)
         if all(MEMOS in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
             self.activate(tenants, SYNC, verify_sync, options)
+        if all(SYNC in MigrationExecutor(c).recorder.applied_migrations() for c in tenants):
+            self.activate(tenants, ESTIMATES, verify_estimates, options)
 
     def activate(self, tenants, target, verify_schema, options):
         version = target[1].split("_")[0]

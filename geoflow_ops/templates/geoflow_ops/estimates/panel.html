@@ -1,0 +1,13 @@
+{% load humanize %}
+{% url 'tenant:contract_bills' owner.id as bills %}
+<div class="d-flex flex-wrap gap-2 my-3 align-items-center">
+  {% if current %}<strong class="me-auto">{{ current }} · {{ current.total|intcomma }}원</strong>{% endif %}
+  {% if origin %}<a href="{% url 'tenant:estimate_detail' origin.id %}" class="btn btn-sm btn-outline-secondary">원본 견적</a>{% endif %}
+  {% if editable %}<a href="{{ bills }}?mode=edit" class="btn btn-sm btn-primary">{% if current %}+ 설계변경{% else %}최초 내역 등록{% endif %}</a>{% endif %}
+</div>
+{% for r in versions %}{% if r.kind != 'kickoff' %}
+  <a class="d-flex flex-wrap gap-2 border-top py-2" href="{{ bills }}?version={{ r.pk }}">
+    <strong>{{ r }}</strong> {% if r.applied_at %}확정 {{ r.applied_at|date:"Y.m.d" }}{% else %}변경안{% endif %}
+    <span class="ms-auto">{{ r.total|intcomma }}원</span>
+  </a>
+{% endif %}{% empty %}<p class="text-muted">등록된 내역서가 없습니다.</p>{% endfor %}

@@ -358,9 +358,66 @@ class ProcessEventAttachment(models.Model):
         indexes = [
             models.Index(fields=["event", "ord"], name="idx_event_att_ord"),
         ]
-    
+
 
 
 # Company facts are tenant-owned; legacy MyOrgUnit remains the company identity.
 from .company_models import (CompanyProfile, CompanyRegistration, CompanyRevenue,
                              CompanyHeadcount, CompanyCredit, CompanyEvidence)
+
+
+class Estimate(models.Model):
+    STATUS = (
+        ("draft", "작성 중"),
+        ("submitted", "제출"),
+        ("negotiating", "협의 중"),
+        ("won", "수주"),
+        ("lost", "미수주"),
+        ("hold", "보류"),
+        ("converted", "계약 전환"),
+    )
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    code = models.TextField(unique=True)
+    name = models.TextField()
+    client = models.ForeignKey(Partner, on_delete=models.DO_NOTHING, related_name="+")
+    org_unit = models.ForeignKey(MyOrgUnit, on_delete=models.DO_NOTHING, related_name="+")
+    sector = models.TextField(choices=(("public", "국가·지자체"), ("private", "민간")))
+    status = models.TextField(choices=STATUS, default="draft")
+    contract_id = models.UUIDField(null=True)
+    history = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = '"ctr"."estimates"'
+        managed = False
+
+
+class EstimateRevision(models.Model):
+    KINDS = (
+        ("design", "설계내역서"),
+        ("quote", "견적서"),
+        ("base", "계약내역서"),
+        ("change", "설계변경내역서"),
+        ("kickoff", "착수 서류"),
+    )
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    estimate_id = models.UUIDField(null=True)
+    contract_id = models.UUIDField(null=True)
+    kind = models.TextField(choices=KINDS)
+    seq = models.PositiveIntegerField()
+    source_id = models.UUIDField(null=True)
+    previous_id = models.UUIDField(null=True)
+    snapshot = models.JSONField()
+    total = models.DecimalField(max_digits=14, decimal_places=0)
+    created_by = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    issued_at = models.DateTimeField(null=True)
+    submitted_at = models.DateTimeField(null=True)
+    applied_at = models.DateField(null=True)
+
+    class Meta:
+        db_table = '"ctr"."estimate_revisions"'
+        managed = False
+
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.seq}차"

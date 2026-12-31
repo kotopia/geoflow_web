@@ -1,0 +1,37 @@
+{% extends "geoflow_ops/base_tenant.html" %}
+{% load static %}
+{% block title %}{% if contract %}계약 내역서{% else %}견적{% endif %} | GeoFlow{% endblock %}
+{% block extra_head %}
+<style>
+.estimate .amount {font-variant-numeric: tabular-nums; white-space:nowrap; text-align:right}
+.estimate th {white-space:nowrap}
+.estimate .paper {max-width:1000px;margin:auto;overflow-wrap:anywhere}
+.estimate .paper td {vertical-align:middle}
+.estimate .form-label {font-weight:500}
+.estimate .selected {background:rgba(59,125,221,.09);box-shadow:inset 3px 0 #3b7ddd}
+.estimate .multiline {white-space:pre-wrap}
+@media print {
+  @page {size:A4;margin:14mm}
+  body, .main, main.content, .wrapper {display:block!important;background:white!important;width:100%!important;margin:0!important;padding:0!important}
+  .sidebar,.navbar,footer,.no-print,.settings,.settings-toggle {display:none!important}
+  .estimate .card,.estimate .card-body,.estimate .table-responsive {box-shadow:none!important;overflow:visible;padding:0!important;margin:0!important}
+  .estimate .paper {color:black;display:block;width:100%}
+  .estimate tr {break-inside:avoid}
+  .estimate .document + .document {break-before:page}
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="estimate">
+  <div class="no-print mb-3 d-flex gap-2 align-items-center flex-wrap">
+    {% if contract %}<a href="{% url 'tenant:contract_detail' owner.id %}#contract-bills-pane">계약 상세</a> /
+      <a href="{% url 'tenant:contract_bills' owner.id %}">내역서</a>
+    {% else %}<a href="{% url 'tenant:estimate_list' %}">견적 목록</a>{% endif %}
+    {% if owner %}/ <a href="{{ request.path }}">{{ owner.code }}</a>
+      <span class="ms-auto text-muted">{{ owner.org_unit.name }} · {{ owner.client.name }}</span>
+    {% endif %}
+  </div>
+  {% block page %}{% endblock %}
+</div>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/estimates.js' %}"></script>{% endblock %}

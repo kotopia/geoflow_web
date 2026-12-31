@@ -1,0 +1,32 @@
+{% extends "geoflow_ops/estimates/layout.html" %}
+{% load humanize l10n %}
+{% block page %}
+<h1 class="h3">계약 전환</h1>
+<form method="post" data-estimate id="transfer" data-confirm="계약과 최초 계약내역서를 확정할까요? 전환 후 견적은 읽기 전용입니다.">
+{% csrf_token %}<input type="hidden" name="action" value="transfer">
+<div class="row g-3"><div class="col-lg-7"><div class="card"><div class="card-body">
+<h2 class="h4">{{ owner.name }}</h2><p>{{ owner.get_sector_display }} · {{ owner.client.name }} / {{ owner.org_unit.name }}</p>
+<div class="row g-3">
+<label class="col-md-6">계약번호<input name="code" required class="form-control" value="{{ code }}"></label>
+<label class="col-md-6">계약 종류{{ form.kind }}</label>
+<label class="col-md-6">계약 체결일<input type="date" class="form-control" required name="day" value="{{ today|date:'Y-m-d' }}"></label>
+<label class="col-md-6">프로젝트 운영방식{{ form.project_mode }}</label>
+<label class="col-md-6">시작일<input type="date" class="form-control" name="start_date"></label>
+<label class="col-md-6">종료일<input type="date" class="form-control" name="end_date"></label>
+<label class="col-12">계약 비고<textarea name="description" class="form-control"></textarea></label>
+</div></div></div></div>
+<div class="col-lg-5"><div class="card"><div class="card-body">
+<h2 class="h5 mb-3">최초 계약내역서</h2>
+<label class="w-100 mb-3">수주 견적서<select name="award" class="form-select" {% if owner.sector == "private" %}required{% endif %}>
+{% for r in quotes %}<option value="{{ r.id }}">{{ r }} · {{ r.total|intcomma }}원</option>{% endfor %}
+{% if owner.sector == "public" %}<option value="">견적서 없이 설계내역서로 계약</option>{% endif %}</select></label>
+<label class="w-100 mb-3">내역서 작성 기준<select name="source" class="form-select" required>
+{% for r in versions %}<option value="{{ r.id }}" data-total="{{ r.total|unlocalize }}" {% if basis.id == r.id %}selected{% endif %}>{{ r }} · {{ r.total|intcomma }}원</option>{% endfor %}</select></label>
+<div class="row g-2">
+<label class="col-4">적용률 (%)<input class="form-control" id="rate" type="number" min="0" step="any" value="100"></label>
+<label class="col-8">최종 계약금액 (원)<input name="amount" required class="form-control amount" min="1" type="number" value="{{ basis.total|unlocalize }}"></label></div>
+<p class="mt-3 text-primary fw-bold" id="gap"></p>
+<p>수량과 단가는 유지하고 차액은 조정액에 반영합니다. 단일 방식은 기본 프로젝트도 생성합니다.</p>
+<div class="text-end"><a href="{{ request.path }}" class="btn btn-light">취소</a> <button class="btn btn-primary">계약 전환 확정</button></div>
+</div></div></div></div></form>
+{% endblock %}

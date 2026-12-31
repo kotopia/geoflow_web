@@ -1,0 +1,30 @@
+{% load humanize %}
+<h2 class="text-center my-4">{{ rev }}{% if previous and not rev.applied_at %} (미확정){% endif %}</h2>
+<div class="d-flex justify-content-between flex-wrap">
+  <div><h4>{{ s.client }} 귀하</h4>{{ s.name }}<br>{{ owner.code }} · {{ rev.created_at|date:"Y.m.d" }}
+  {% if s.valid_until %}<br>유효기한 {{ s.valid_until }}{% endif %}{% if rev.applied_at %}<br>확정일 {{ rev.applied_at|date:"Y.m.d" }}{% endif %}</div>
+  <div class="text-end">{{ s.company }}　{{ s.representative|default:"" }} (인)<br>{{ s.business_no|default:"" }}<br>{{ s.address|default:"" }}</div>
+</div>
+<div class="d-flex justify-content-between bg-light my-3 p-3"><b>{{ tax_label }}</b><strong class="h4 mb-0">합계 {{ rev.total|intcomma }}원</strong></div>
+<div class="table-responsive">
+<table class="table table-sm"><thead><tr><th>항목 · 규격</th><th>단위</th><th class="amount">수량</th><th class="amount">단가</th><th class="amount">금액 (원)</th></tr></thead>
+<tbody>{% for row in s.rows %}<tr><td>{{ row.item }}</td><td>{{ row.unit }}</td><td class="amount">{{ row.qty }}</td><td class="amount">{{ row.price|intcomma }}</td><td class="amount">{{ row.amount|intcomma }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="text-end">항목 합계 {{ s.sub|intcomma }}원 · 부가세 {{ s.tax|intcomma }}원{% if s.vat == 'in' %} (포함){% endif %} · 조정액 {{ s.adjustment|intcomma }}원</div>
+<p class="multiline my-3">{{ s.note }}</p>
+{% if previous %}
+  <h3 class="h5 mt-4">{{ previous }} 대비 증감</h3>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>항목</th><th>수량 변경</th><th class="amount">변경 전</th><th class="amount">변경 후</th><th class="amount">증감 (원)</th></tr></thead>
+    <tbody>{% for row in diff %}<tr><td>{{ row.item }} ({{ row.unit }})</td><td>{{ row.before_qty }} → {{ row.after_qty }}</td><td class="amount">{{ row.before|intcomma }}</td><td class="amount">{{ row.after|intcomma }}</td><td class="amount">{{ row.delta|intcomma }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="text-end fw-bold">세액·조정 포함　{{ previous.total|intcomma }}원 → {{ rev.total|intcomma }}원　({% if delta > 0 %}+{% endif %}{{ delta|intcomma }}원)</p>
+  {% if editable and not rev.applied_at %}
+    {% if applicable %}
+      <form class="no-print text-end" method="post" data-estimate data-confirm="계약금액을 {{ rev.total|intcomma }}원으로 변경하고 변경 이력을 남길까요?">
+        {% csrf_token %}<input type="hidden" name="action" value="apply"><input type="hidden" name="previous" value="{{ previous.id }}"><input type="hidden" name="revision" value="{{ rev.id }}">
+        <label>변경일 <input type="date" name="day" value="{{ today|date:'Y-m-d' }}" required></label> <button class="btn btn-primary">설계변경 확정</button>
+      </form>
+    {% else %}<p class="no-print text-danger">이후 확정된 내역이 있습니다. 최신 확정본으로 새 변경안을 작성하세요.</p>{% endif %}
+  {% endif %}
+{% endif %}

@@ -1,0 +1,66 @@
+{% extends "geoflow_ops/estimates/layout.html" %}
+{% load humanize l10n %}
+{% block page %}
+<h1 class="h3 mb-3">{{ heading }} 작성</h1>
+{% if current %}
+<form method="get" class="mb-3 d-flex align-items-center gap-2 flex-wrap">
+  <input type="hidden" name="mode" value="edit">
+  <label for="basis">작성 기준</label>
+  <select id="basis" class="form-select w-auto" name="source">{% for doc in sources %}<option value="{{ doc.pk }}" {% if doc.pk == source.pk %}selected{% endif %}>{{ doc }} · {{ doc.total|intcomma }}원</option>{% endfor %}</select>
+  <button class="btn btn-outline-primary" onclick="return confirm('입력 중인 항목을 선택한 버전으로 교체할까요?')">다시 불러오기</button>
+  <span class="text-muted ms-auto">비교 기준 · {{ current }} {{ current.total|intcomma }}원</span>
+</form>
+{% endif %}
+<form method="post" data-estimate id="sheet">
+{% csrf_token %}
+<input type="hidden" name="kind" value="{{ kind }}">
+<input type="hidden" name="action" value="{% if contract %}{{ kind }}{% else %}save{% endif %}">
+<input type="hidden" name="source" value="{{ source.pk }}">
+<input type="hidden" name="previous" value="{{ current.pk }}">
+<div class="card"><div class="card-body">
+{% if not owner %}
+  <div class="row g-3">
+    <label class="col-md-5">건명<input name="name" required maxlength="160" class="form-control mt-1"></label>
+    <label class="col-md-2">발주 구분<select name="sector" class="form-select mt-1"><option value="public">국가·지자체</option><option value="private">민간</option></select></label>
+    <label class="col-md-3">발주처<select name="client" required class="form-select mt-1"><option value="">거래처 선택</option>{% for c in clients %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label class="col-md-2">계약 회사<select name="org_unit" required class="form-select mt-1"><option value="">본사·지사 선택</option>{% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+  </div>
+{% else %}
+  <strong>{{ owner.name }}</strong>
+  {% if source %} · {{ source }} 복사본{% elif kind == 'base' %} · 계약금액 {{ owner.amount|intcomma }}원
+    <label class="ms-2">기준일 <input name="day" type="date" required value="{{ today|date:'Y-m-d' }}"></label>
+  {% elif kind == 'quote' %} · 독립 견적{% endif %}
+{% endif %}
+</div></div>
+<div class="card"><div class="card-body">
+  <div class="d-flex justify-content-between"><h2 class="h5">산출 내역</h2><small>금액 단위 원 · 수량 소수 셋째 자리까지</small></div>
+  <div class="table-responsive">
+    <table class="table align-middle" style="min-width:740px">
+      <thead class="table-light"><tr><th style="width:35%">항목 · 규격</th><th style="width:12%">단위</th><th>수량</th><th>단가</th><th class="amount">금액</th><th></th></tr></thead>
+      <tbody id="items"></tbody>
+    </table>
+  </div>
+  <button type="button" class="btn btn-outline-primary btn-sm" id="add-row">+ 항목 추가</button>
+  <div class="row g-3 mt-2">
+    <div class="col-lg-7">
+      <label class="w-100">{% if current %}변경 사유{% else %}비고 · 견적 조건{% endif %}
+        <textarea class="form-control mt-1" name="note" rows="3" maxlength="1500" {% if current %}required{% endif %}>{% if not current %}{{ source.snapshot.note }}{% endif %}</textarea></label>
+      {% if kind == 'quote' %}<label class="mt-2">유효기한<input class="form-control" type="date" name="valid_until" value="{{ source.snapshot.valid_until }}"></label>{% endif %}
+    </div>
+    <div class="col-lg-5">
+      <div class="d-flex justify-content-between mb-2">항목 합계<strong id="subtotal"></strong></div>
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <select class="form-select w-auto" name="vat" aria-label="부가세">{% for k,v in vat.items %}<option value="{{ k }}" {% if source.snapshot.vat == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        <span id="tax"></span>
+      </div>
+      <label class="d-flex align-items-center justify-content-between">조정액 (+/−)<input type="number" class="form-control w-50 amount" name="adjustment" value="{{ source.snapshot.adjustment|default:0|unlocalize }}" required></label>
+      <div class="d-flex justify-content-between border-top mt-3 pt-3 h4">총액<strong class="text-primary" id="sum"></strong></div>
+      {% if current %}<div class="text-end" id="delta" data-before="{{ current.total|unlocalize }}"></div>{% endif %}
+    </div>
+  </div>
+</div></div>
+<div class="text-end"><a class="btn btn-light" href="{% if owner %}{{ request.path }}{% else %}{% url 'tenant:estimate_list' %}{% endif %}">취소</a>
+<button class="btn btn-primary">{% if current %}변경안 저장 후 비교{% elif contract %}최초 내역 확정{% elif source %}새 버전 저장{% else %}저장{% endif %}</button></div>
+</form>
+{{ source.snapshot.rows|json_script:"initial-rows" }}
+{% endblock %}
