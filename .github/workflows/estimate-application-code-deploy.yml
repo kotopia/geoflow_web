@@ -24,7 +24,12 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 100); do
-            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=release%2Fstabilized-deploy&per_page=10" --jq '[.workflow_runs[] | select(.head_sha == env.GITHUB_SHA)] | first | if . == null then "pending" elif .status != "completed" then "pending" else .conclusion end')"
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=release%2Fstabilized-deploy&per_page=10" --jq '(.workflow_runs[0] // {}) | [(.head_sha // ""), (.status // ""), (.conclusion // "")] | join("|")')"
+            IFS='|' read -r checked_sha status conclusion <<< "$result"
+            if [ -z "$checked_sha" ]; then state=pending
+            elif [ "$checked_sha" != "$GITHUB_SHA" ]; then echo 'Unexpected preflight SHA'; exit 1
+            elif [ "$status" != completed ]; then state=pending
+            else state="$conclusion"; fi
             case "$state" in
               success) exit 0 ;;
               pending) sleep 12 ;;
