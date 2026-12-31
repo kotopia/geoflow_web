@@ -14,7 +14,7 @@
   };
   let tab = 'input', result = null, inflight = 0, timer = null;
   function invalidate() {
-    result = null;
+    scope(); result = null;
     ++inflight;
     $('design-total').textContent = '재계산 필요';
     $('design-costs').replaceChildren();
@@ -33,25 +33,29 @@
     return wrapper;
   }
   function terrain(target, labels, values) {
-    target.replaceChildren(...labels.map((label,i)=>input(label, values[i],v=>values[i]=v,{cls:'col-6 col-md-4'})));
+    const summary = $(target.id.replace('terrain','summary'));
+    function update(){
+      const total=values.reduce((sum,v)=>sum+Number(v),0);
+      summary.textContent=values.map((v,i)=>Number(v)?labels[i]+' '+v+'%':'').filter(Boolean).join(' · ') || '비율 입력';
+      if(Math.abs(total-100)>0.0001)summary.textContent+=' (합계 '+total+'%)';
+    }
+    target.replaceChildren(...labels.map((label,i)=>input(label, values[i],v=>{values[i]=v;update();},{cls:'col-6'})));
+    update();
   }
-  function syncCommon() {
-    const single = d.facilities.length === 1;
-    if (single) {
-      const f = d.facilities[0];
-      const underground = f.kind==='road' ? 0 : Number(f.detect)+Number(f.survey);
-      const road = f.kind==='road' ? Number(f.survey) : 0;
-      const total = Number(f.exposed)+Number(f.detect)+Number(f.survey);
-      Object.assign(d,{point_length:total.toFixed(3),review_length:total.toFixed(3),
-        review_buried:underground.toFixed(3),review_road:road.toFixed(3)});
-    }
-    for (const key of ['point_length','review_length','review_buried','review_road']) {
-      const e = form.querySelector('[data-key="'+key+'"]');
-      e.readOnly=single; e.value=d[key];
-    }
+  const jobs={exposed:'노출관로 측량',detect:'조사/탐사',survey:'관로 조사'};
+  for(const f of d.facilities){
+    delete f.terrain;
+    for(const key of Object.keys(jobs))if(!Number(f[key]))delete f[key];
+  }
+  for(const key of ['review_length','review_buried','review_road'])delete d[key];
+  if(!Number(d.point_length))d.point_length='';
+  function scope(){
+    $('scope-note').textContent=d.year+'년 단가 · 기준점 '+(Number(d.point_length)?d.point_length+' km':'미산정')+
+      ' · 공동구축 '+(d.facilities.some(f=>Number(f.joint_count)>1)?'보정 적용':'미적용');
   }
   function facilities() {
     const container = $('facilities'); container.replaceChildren();
+    const joint=$('joint-options'); joint.replaceChildren();
     d.facilities.forEach((f,i)=>{
       const item=el('div',null,'border rounded p-3 mt-3');
       const head=el('div',null,'d-flex gap-2 mb-3 align-items-center');
@@ -60,28 +64,52 @@
         const o=el('option',label+' × '+Number(coef).toFixed(2));o.value=k;o.selected=k===f.kind;
         o.disabled=d.facilities.some((a,j)=>i!==j && a.kind===k);select.append(o);
       }
-      select.onchange=()=>{f.kind=select.value;if(f.kind==='road'){f.exposed=0;f.detect=0;}invalidate();facilities();};
+      select.onchange=()=>{f.kind=select.value;if(f.kind==='road'){delete f.exposed;delete f.detect;}invalidate();facilities();};
       const remove=el('button','삭제','btn btn-outline-danger btn-sm');remove.type='button';remove.disabled=d.facilities.length===1;
-      remove.onclick=()=>{d.facilities.splice(i,1);for(const a of d.facilities)a.joint_count=Math.min(a.joint_count,d.facilities.length);invalidate();facilities();};
+      remove.onclick=()=>{d.facilities.splice(i,1);for(const a of d.facilities)a.joint_count=Math.min(Number(a.joint_count)||1,d.facilities.length);invalidate();facilities();};
       head.append(select,remove);item.append(head);
-      const fields=el('div',null,'row g-2');
-      for(const [key,label] of Object.entries({exposed:'노출관로(실시간) km',detect:'조사/탐사 km',survey:f.kind==='road'?'도로 선형 조사 km':'관로 조사 km',joint_count:'공동구축 종류 수'})) {
-        if(f.kind==='road' && ['exposed','detect'].includes(key))continue;
-        fields.append(input(label,f[key],v=>{f[key]=v;syncCommon();},{step:key==='joint_count'?'1':'.001',min:key==='joint_count'?1:0}));
+      const keys=f.kind==='road'?['survey']:Object.keys(jobs);
+      const title=k=>f.kind==='road'?'도로 선형 조사':jobs[k];
+      if(!keys.some(k=>k in f))f[keys[0]]='';
+      const active=keys.filter(k=>k in f);
+      for(const key of active){
+        const row=el('div',null,'d-flex gap-2 align-items-center mb-2');
+        const job=el('select',null,'form-select w-50');
+        job.setAttribute('aria-label','작업 종류');
+        for(const k of keys){
+          const o=el('option',title(k));o.value=k;o.selected=k===key;o.disabled=k!==key && k in f;job.append(o);
+        }
+        job.onchange=()=>{f[job.value]=f[key];delete f[key];facilities();invalidate();};
+        const field=input(null,f[key],v=>f[key]=v,{cls:'flex-fill'});
+        field.style.minWidth='0';
+        const amount=field.querySelector('input');
+        amount.setAttribute('aria-label',types[f.kind][0]+' '+title(key)+' km');
+        amount.placeholder='연장';
+        row.append(job,field,el('span','km'));
+        if(active.length>1){
+          const drop=el('button','×','btn btn-light');drop.type='button';
+          drop.setAttribute('aria-label',title(key)+' 삭제');
+          drop.onclick=()=>{delete f[key];facilities();invalidate();};row.append(drop);
+        }
+        item.append(row);
       }
-      const title=el('h3','시설물 지형 비율 (%)','h6 mt-3');
-      const terr=el('div',null,'row g-2');terrain(terr,db,f.terrain);
-      item.append(fields,title,terr);container.append(item);
+      if(active.length<keys.length){
+        const plus=el('button','+ 작업 추가','btn btn-link px-0');plus.type='button';
+        plus.onclick=()=>{f[keys.find(k=>!(k in f))]='';facilities();invalidate();};item.append(plus);
+      }
+      if(d.facilities.length>1 && f.kind!=='road' && active.some(k=>k!=='survey')){
+        const label=input(types[f.kind][0]+' 공동구축 종류 수',f.joint_count||1,v=>f.joint_count=v,{min:1,step:'1'});
+        label.querySelector('input').max=d.facilities.length;joint.append(label);
+      }else f.joint_count=1;
+      container.append(item);
     });
     $('add-facility').disabled=d.facilities.length===Object.keys(types).length;
-    syncCommon();
+    scope();
   }
   $('add-facility').onclick=()=>{
     const kind=Object.keys(types).find(k=>!d.facilities.some(f=>f.kind===k));
     if(!kind)return;
-    d.facilities.push({kind,exposed:'0',detect:'0',survey:'0',terrain:[0,100,0,0,0,0],joint_count:1});
-    // Never silently infer overlapping geometry.
-    Object.assign(d,{point_length:'',review_length:'',review_buried:'',review_road:''});
+    d.facilities.push({kind,joint_count:1});
     invalidate();facilities();
   };
   form.querySelectorAll('[data-key]').forEach(e=>{
@@ -115,9 +143,9 @@
   }
   $('rate-year').append(yearBox);
   function renderRates(){
-    for(const id of ['labor-rates','material-rates','review-rates'])$(id).replaceChildren();
+    for(const id of ['labor-rates','material-rates'])$(id).replaceChildren();
     Object.entries(prices).forEach(([key,[label]],i)=>{
-      $(i<8?'labor-rates':i<13?'material-rates':'review-rates').append(input(label,d.rates[key],v=>d.rates[key]=v,{step:'1',min:1}));
+      $(i<8?'labor-rates':'material-rates').append(input(label,d.rates[key],v=>d.rates[key]=v,{step:'1',min:1}));
     });
   }
   renderRates();
@@ -134,11 +162,12 @@
   function render(){
     form.querySelectorAll('[data-pane]').forEach(e=>e.hidden=e.dataset.pane!==tab);
     form.querySelectorAll('[data-tab]').forEach(e=>e.classList.toggle('active',e.dataset.tab===tab));
+    scope();
     const target=$('design-result-body');
     target.replaceChildren();
     $('design-result').hidden=tab==='input'||tab==='labor'||tab==='material';
     if(!result){target.append(el('p','산식 확인을 눌러 계산 결과를 확인하세요.'));return;}
-    const names=tab==='basis'?['기준점_산출근거','DB_대가산출근거']:tab==='review'?['성과심사비']:
+    const names=tab==='basis'?['기준점_산출근거','DB_대가산출근거']:
       tab==='preview'?Object.keys(result.sheets):[tab];
     for(const n of names)if(result.sheets[n])target.append(table(n,result.sheets[n]));
     $('design-total').textContent=money(result.total);

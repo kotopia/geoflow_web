@@ -18,7 +18,7 @@ from . import views_estimates as views
 
 def sample(kind="water"):
     data = design.default_inputs()
-    data.update(project="Sample", recipient="Recipient", point_length=".114", review_length=".114")
+    data.update(project="Sample", recipient="Recipient", point_length=".114")
     data["facilities"][0].update(kind=kind, exposed=".114")
     return data
 
@@ -29,14 +29,14 @@ def mixed():
     water["joint_count"] = 2
     sewer = dict(copy.deepcopy(water), kind="sewer", exposed="0", detect=".114")
     road = dict(copy.deepcopy(water), kind="road", exposed="0", survey=".114", joint_count=1)
-    data.update(facilities=[water, sewer, road], review_length=".342", review_buried=".114", review_road=".114")
+    data.update(facilities=[water, sewer, road])
     return data
 
 
 class DesignTests(SimpleTestCase):
     def test_original_reference_and_all_facilities(self):
-        for kind, total in (("water",10000000),("sewer",8600000),("gas",9800000),
-                            ("power",9100000),("telecom",9100000)):
+        for kind, total in (("water",9900000),("sewer",8500000),("gas",9700000),
+                            ("power",9000000),("telecom",9000000)):
             with self.subTest(kind=kind):
                 snapshot, graph = design.build(sample(kind))
                 self.assertEqual(snapshot["total"],total)
@@ -45,13 +45,13 @@ class DesignTests(SimpleTestCase):
                     self.assertEqual(rows["직접비 소계"],"3623132")
                     self.assertEqual(rows["제경비"],"3939457")
                     self.assertEqual(rows["기술료"],"1504156")
-                    self.assertEqual(rows["성과심사비"],"107070")
+                    self.assertNotIn("성과심사비",rows)
 
     def test_multi_facility_and_shared_cost_once(self):
         snapshot, graph=design.build(mixed())
-        self.assertEqual(snapshot["total"],16600000)
+        self.assertEqual(snapshot["total"],13600000)
         names = [row[0] for row in graph.sheets["총괄내역서"]]
-        for name in ("4급 기준점 설치·측량","도로 및 지하시설물도 제작편집","성과심사비","제경비"):
+        for name in ("4급 기준점 설치·측량","도로 및 지하시설물도 제작편집","제경비"):
             self.assertEqual(names.count(name),1)
         self.assertIn("도로 선형 조사",names)
         self.assertIn("하수도 관로 조사/탐사",names)
@@ -76,25 +76,34 @@ class DesignTests(SimpleTestCase):
         for s in w:
             self.assertFalse(any(c.data_type=="e" for row in s for c in row))
 
-    def test_single_quantity_drives_common_excel_lengths(self):
-        doc,_=design.build(sample())
-        w=load_workbook(BytesIO(design.workbook(doc)))
-        ws=w["사업물량"]
-        labels={row[0].value:row[1] for row in ws if len(row)>1}
-        for label in ("기준점 대상 고유 연장","실내 심사 대상 연장","지하시설물 현지 검측 대상 연장"):
-            self.assertEqual(labels[label].data_type,"f")
-        self.assertEqual(labels["노출관로(실시간) 측량"].data_type,"n")
-        mixed_doc,_=design.build(mixed())
-        ws=load_workbook(BytesIO(design.workbook(mixed_doc)))["사업물량"]
-        labels={row[0].value:row[1] for row in ws if len(row)>1}
-        self.assertEqual(labels["기준점 대상 고유 연장"].data_type,"n")
+    def test_gis_only_without_review_points_or_joint(self):
+        data=mixed()
+        data.pop("point_length")
+        for f in data["facilities"]:
+            f.pop("joint_count")
+        doc, graph=design.build(data)
+        self.assertEqual(graph.sheets["기준점_산출근거"][1][1],"0")
+        self.assertNotIn("4급 기준점 설치·측량",[r["item"] for r in doc["rows"]])
+        self.assertNotIn("현지검측",str(graph.sheets))
+        self.assertNotIn("하수도 노출관로",str(graph.sheets))
+        self.assertNotIn("도로 관로 조사",str(graph.sheets))
+        self.assertEqual(str(graph.sheets["사업물량"]).count("GIS 구축"),1)
+        self.assertTrue(all(f["joint_count"]==1 for f in doc["design"]["inputs"]["facilities"]))
+        book=load_workbook(BytesIO(design.workbook(doc)))
+        self.assertIn("IF(",book["기준점_산출근거"]["B2"].value)
+        self.assertIn("미산정",str(graph.sheets["갑지"]))
+        data.update(point_length="",review_length="",review_buried="",review_road="")
+        data["facilities"][0]["joint_count"]=""
+        self.assertEqual(design.build(data)[0]["total"],doc["total"])
+        data["map_terrain"]=[100,0,0,0,0,0]
+        self.assertNotEqual(design.build(data)[0]["total"],doc["total"])
 
     def test_invalid_inputs(self):
         invalid = [
-            dict(point_length="0"),dict(review_buried=".1"),dict(year=2027),
+            dict(point_length="-1"),dict(point_length=".2"),dict(year=2027),
             dict(area="NaN"),dict(spacing="0"),dict(point_terrain=[0,90,0,0,0]),
             dict(facilities=[sample()["facilities"][0]]*2),
-            dict(review_road=".1"),dict(overhead="-1"),
+            dict(map_terrain=[0]*6),dict(overhead="-1"),
         ]
         for values in invalid:
             with self.subTest(values=values),self.assertRaises(ValidationError):
@@ -108,9 +117,9 @@ class DesignTests(SimpleTestCase):
         data=sample(); data.update(year=2027,rate_source="test rate sheet")
         data["rates"]["senior"]=500000
         updated,_=design.build(data)
-        self.assertNotEqual(updated["total"],10000000)
+        self.assertNotEqual(updated["total"],9900000)
         self.assertEqual(updated["design"]["inputs"]["year"],2027)
-        self.assertEqual(design.build(sample())[0]["total"],10000000)
+        self.assertEqual(design.build(sample())[0]["total"],9900000)
 
     def test_unsafe_text_is_not_formula_and_preview_ignores_posted_total(self):
         data=sample();data["project"]="=1+1"
@@ -119,7 +128,7 @@ class DesignTests(SimpleTestCase):
         w=load_workbook(BytesIO(design.workbook(snapshot)))
         self.assertEqual(w["갑지"]["B2"].data_type,"s")
         self.assertEqual(w["갑지"]["B2"].value,"=1+1")
-        self.assertEqual(snapshot["total"],10000000)
+        self.assertEqual(snapshot["total"],9900000)
         with self.assertRaises(ValidationError):
             estimates.pricing(dict(payload,pricing="gis"),"quote")
 

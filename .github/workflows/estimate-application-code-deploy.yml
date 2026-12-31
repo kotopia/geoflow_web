@@ -5,6 +5,9 @@ on:
     branches: [release/stabilized-deploy]
     paths:
       - .github/workflows/estimate-application-code-deploy.yml
+      - geoflow_ops/services/design_estimates.py
+      - geoflow_ops/static/geoflow_ops/js/design-estimates.js
+      - geoflow_ops/templates/geoflow_ops/estimates/design.html
   workflow_dispatch:
 
 permissions:
