@@ -100,6 +100,8 @@ def save_contract(alias, instance, mode):
     with transaction.atomic(using=alias):
         locked = Contract.objects.using(alias).select_for_update().get(pk=instance.pk)
         ext = policy_ext(locked)
+        if ext.get("bill_managed") and instance.amount != locked.amount:
+            raise ValidationError("확정 내역이 있는 계약은 내역서 탭에서 설계변경으로 금액을 조정하세요.")
         projects = Project.objects.using(alias).filter(contract_id=locked.pk)
         if mode == "SINGLE":
             if projects.count() > 1:

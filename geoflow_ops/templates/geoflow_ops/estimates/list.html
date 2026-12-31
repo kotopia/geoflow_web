@@ -1,0 +1,40 @@
+{% extends "geoflow_ops/estimates/layout.html" %}
+{% load humanize %}
+{% block page %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="h3 mb-0">견적 관리</h1>
+  <div><a class="btn btn-outline-primary" href="{% url 'tenant:estimate_new' %}?kind=design">+ 설계내역서 작성</a>
+  <a class="btn btn-primary" href="{% url 'tenant:estimate_new' %}?kind=quote">+ 견적서 작성</a></div>
+</div>
+<div class="card"><div class="card-body">
+  <form method="get" class="d-flex flex-wrap gap-2 mb-3">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input name="q" value="{{ q }}" placeholder="견적번호, 건명, 발주처 검색" aria-label="검색어" class="form-control w-auto flex-grow-1">
+    <select name="sector" class="form-select w-auto" aria-label="발주 구분">
+      <option value="">전체 발주 구분</option><option value="public" {% if sector == 'public' %}selected{% endif %}>국가·지자체</option>
+      <option value="private" {% if sector == 'private' %}selected{% endif %}>민간</option>
+    </select>
+    <button class="btn btn-primary">검색</button><a href="?" class="btn btn-light">초기화</a>
+  </form>
+  <nav class="nav nav-pills gap-1 mb-3">
+    <a class="nav-link {% if not status %}active{% endif %}" href="?q={{ q|urlencode }}&sector={{ sector|urlencode }}">전체 {{ total }}</a>
+    {% for key,label,count in statuses %}<a class="nav-link {% if key == status %}active{% endif %}" href="?q={{ q|urlencode }}&sector={{ sector|urlencode }}&status={{ key }}">{{ label }} {{ count }}</a>{% endfor %}
+  </nav>
+  <div class="table-responsive"><table class="table table-hover align-middle">
+    <thead class="table-light"><tr><th>견적번호</th><th>건명 / 발주처</th><th>계약 회사</th><th class="amount">최근 설계금액</th><th class="amount">최근 견적금액</th><th>상태</th><th>수정일</th><th></th></tr></thead>
+    <tbody>{% for row in page %}
+      <tr><td><a href="{% url 'tenant:estimate_detail' row.id %}">{{ row.code }}</a></td>
+        <td><a class="fw-bold" href="{% url 'tenant:estimate_detail' row.id %}">{{ row.name }}</a><br><small>{{ row.client.name }} · {{ row.get_sector_display }}</small></td>
+        <td>{{ row.org_unit.name }}</td>
+        <td class="amount">{{ row.design|intcomma|default:"—" }}</td><td class="amount">{{ row.quote|intcomma|default:"—" }}</td>
+        <td><span class="badge {% if row.status == 'won' %}bg-success{% elif row.status == 'converted' %}bg-primary{% else %}bg-secondary{% endif %}">{{ row.get_status_display }}</span></td>
+        <td>{{ row.updated_at|date:"Y.m.d" }}</td><td>{% if row.contract_id %}<a href="{% url 'tenant:contract_detail' row.contract_id %}#contract-bills-pane">계약 보기</a>{% else %}<a href="{% url 'tenant:estimate_detail' row.pk %}">열기</a>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="8" class="text-center p-5">조건에 맞는 견적이 없습니다.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="d-flex justify-content-end gap-3">
+    {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">이전</a>{% endif %}
+    {{ page.number }} / {{ page.paginator.num_pages }}
+    {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">다음</a>{% endif %}
+  </div>
+</div></div>
+{% endblock %}

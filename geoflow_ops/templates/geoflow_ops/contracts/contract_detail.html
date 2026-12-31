@@ -15,6 +15,7 @@
 {% if obj %}
   {% contract_workflow obj as wf %}
   {% contract_document_access obj.id as doc_access %}
+  {% url 'tenant:contract_bills' obj.pk as bills_url %}
 {% endif %}
 
 <div>
@@ -56,6 +57,12 @@
                           data-bs-toggle="tab" data-bs-target="#contract-scope-pane" role="tab"
                           aria-controls="contract-scope-pane" aria-selected="false">연결프로젝트 <span class="small ms-1">{{ linked_projects|length }}</span></button>
                 </li>
+                {% if doc_access.allowed and bills_url %}
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link" id="contract-bills-tab" type="button" data-bs-toggle="tab"
+                          data-bs-target="#contract-bills-pane" role="tab" aria-controls="contract-bills-pane" aria-selected="false">내역서</button>
+                </li>
+                {% endif %}
                 <li class="nav-item" role="presentation">
                   <button class="nav-link" id="contract-docs-tab" type="button"
                           data-bs-toggle="tab" data-bs-target="#contract-docs-pane" role="tab"
@@ -128,6 +135,11 @@
                     <div class="text-muted small py-3">표시할 업무범위가 없습니다.</div>
                   {% endif %}
                 </div>
+                {% if doc_access.allowed and bills_url %}
+                <div class="tab-pane fade" id="contract-bills-pane" role="tabpanel" aria-labelledby="contract-bills-tab" tabindex="0">
+                  <a href="{{ bills_url }}">내역서 열기</a>
+                </div>
+                {% endif %}
                 <div class="tab-pane fade" id="contract-docs-pane" role="tabpanel"
                      aria-labelledby="contract-docs-tab" tabindex="0">
                   <div class="row py-2 border-top">
@@ -162,6 +174,7 @@
                     </div>
                   </div>
                   {% if doc_access.allowed %}
+                    {% if bills_url %}<a class="btn btn-sm btn-outline-primary my-2" href="{{ bills_url }}">내역서 · 착수 서류 보기</a>{% endif %}
                     {% for att in attachments %}
                       <div class="d-flex flex-wrap gap-2 align-items-center py-2 border-top">
                         <span class="text-break me-auto">{{ att.original_name }}</span>
@@ -226,7 +239,7 @@
               <div class="col-md-6"><label class="form-label">시작일</label><input type="text" id="start_date" name="start_date" class="form-control" data-provider="flatpickr" data-date-format="Y-m-d" data-alt-input="true" data-alt-format="Y/m/d" placeholder="YYYY/MM/DD" autocomplete="off" value="{{ form.instance.start_date|date:'Y-m-d' }}"></div>
               <div class="col-md-6"><label class="form-label">종료일</label><input type="text" id="end_date" name="end_date" class="form-control" data-provider="flatpickr" data-date-format="Y-m-d" data-alt-input="true" data-alt-format="Y/m/d" placeholder="YYYY-MM-DD" autocomplete="off" value="{{ form.instance.end_date|date:'Y-m-d' }}"></div>
               <div class="col-md-6"><label class="form-label">계약형태</label><select id="kind" name="kind" class="form-select">{% for value, label in form.kind.field.choices %}<option value="{{ value }}" {% if form.kind.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-              <div class="col-md-6"><label class="form-label">계약금액</label><input type="number" name="amount" class="form-control" value="{{ form.amount.value|default_if_none:'' }}"></div>
+              <div class="col-md-6"><label class="form-label">계약금액</label><input type="number" name="amount" class="form-control" value="{{ form.amount.value|default_if_none:'' }}" {% if obj.ext.bill_managed %}readonly{% endif %}>{% if obj.ext.bill_managed %}<small>내역서 탭의 설계변경에서 조정합니다.</small>{% endif %}</div>
               <div class="col-md-6"><label class="form-label">발주처 <span class="text-danger">*</span></label><select id="client" name="client" class="form-select" data-selected="{{ client_selected|default:form.client.value|default_if_none:'' }}" data-choices="true" data-choices-search-true data-placeholder="발주처 선택"></select></div>
               <div class="col-md-6 {% if form.kind.value != '하도급' %}d-none{% endif %}" id="sub_client_group"><label class="form-label">원도급</label><select id="sub_client" name="sub_client" class="form-select" data-selected="{{ subclient_selected|default:form.sub_client.value|default_if_none:'' }}" data-choices="true" data-choices-search-true data-placeholder="원도급 선택"></select></div>
               <div class="col-md-6"><label class="form-label">계약자</label>{{ form.org_unit }}</div>
@@ -272,6 +285,21 @@
 
 {% block scripts %}
 {{ block.super }}
+<script>
+(() => {
+  const tab = document.getElementById('contract-bills-tab');
+  const pane = document.getElementById('contract-bills-pane');
+  if (!tab || !pane) return;
+  const link = pane.querySelector('a').href;
+  tab.addEventListener('shown.bs.tab', async () => {
+    try {
+      const response = await fetch(link + '?panel=bills', {redirect:'error'});
+      if (response.ok) pane.innerHTML = await response.text();
+    } catch { /* Keep the direct navigation link. */ }
+  });
+  if (location.hash === '#contract-bills-pane') tab.click();
+})();
+</script>
 <script src="{% static 'geoflow_ops/js/upload-utils.js' %}"></script>
 <script src="{% static 'geoflow_ops/js/scope-linker.js' %}"></script>
 <script src="{% static 'geoflow_ops/js/gf-list-core.js' %}"></script>

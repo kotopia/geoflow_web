@@ -1,0 +1,90 @@
+{% extends "geoflow_ops/estimates/layout.html" %}
+{% load humanize %}
+{% block page %}
+<div class="no-print mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0 me-auto">{{ owner.name }}</h1>
+    {% if contract %}
+      {% if current %}<span>현재 계약금액 <b class="text-primary">{{ owner.amount|intcomma }}원</b></span>{% endif %}
+      {% if origin %}<a class="btn btn-outline-secondary" href="{% url 'tenant:estimate_detail' origin.id %}">원본 견적</a>{% endif %}
+      {% if editable %}
+        {% if current %}<a class="btn btn-light" href="?mode=kickoff">착수 서류 작성</a>{% endif %}
+        <a class="btn btn-primary" href="?mode=edit">{% if current %}+ 설계변경{% else %}최초 내역 등록{% endif %}</a>
+      {% endif %}
+    {% else %}
+      <span class="badge bg-primary">{{ owner.get_status_display }}</span>
+      {% if owner.contract_id %}<a class="btn btn-primary" href="{% url 'tenant:contract_detail' owner.contract_id %}#contract-bills-pane">계약 보기</a>
+      {% else %}
+        <form method="post" data-estimate class="d-flex gap-1">
+          {% csrf_token %}<input type="hidden" name="action" value="state">
+          <select class="form-select w-auto" required name="status" aria-label="진행 상태"><option value="">상태 선택</option>{% for key,label in statuses %}{% if key != 'converted' and key != 'submitted' %}<option value="{{ key }}">{{ label }}</option>{% endif %}{% endfor %}</select>
+          <button class="btn btn-outline-primary">변경</button>
+        </form>
+        {% if owner.status == "won" and can_create %}<a class="btn btn-success" href="?mode=transfer">계약 전환</a>{% endif %}
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+<div class="row">
+  <div class="col-lg-3 no-print">
+    <div class="card"><div class="card-body">
+      <h2 class="h5 mb-3">문서 · 버전 이력</h2>
+      {% if not contract and editable %}
+        <div class="mb-2"><a class="btn btn-sm btn-light" href="?mode=edit&kind=design">+ 설계내역서</a> <a class="btn btn-sm btn-light" href="?mode=edit&kind=quote">+ 독립 견적</a></div>
+      {% endif %}
+      {% for r in versions %}
+        <a href="?version={{ r.id }}" class="d-block border-bottom py-2 px-2 {% if r.id == rev.id %}selected{% endif %}">
+          <strong>{{ r }}</strong>
+          {% if current.id == r.id %}<span class="badge bg-success">현재</span>{% elif r.applied_at %}<span class="badge bg-secondary">확정</span>{% elif r.kind == 'change' %}<span class="badge bg-warning">변경안</span>{% endif %}
+          <div class="text-body">{{ r.total|intcomma }}원</div>
+          <small class="text-muted">{{ r.created_at|date:"Y.m.d" }} · {% if r.submitted_at %}제출{% elif r.issued_at %}발행{% else %}작성{% endif %}</small>
+        </a>
+      {% empty %}<span>등록된 내역이 없습니다.</span>{% endfor %}
+    </div></div>
+    {% if not contract %}<div class="card"><div class="card-body">
+      <h2 class="h5 mb-3">진행 이력</h2>
+      {% for log in owner.history reversed %}<div class="border-top py-2">{{ log.text }}<br><small class="text-muted">{{ log.at }} · {{ log.actor }}</small></div>{% endfor %}
+    </div></div>{% endif %}
+  </div>
+  <div class="col-lg-9 paper">
+    {% if rev %}
+    <div class="card"><div class="card-body">
+      <div class="no-print mb-3 d-flex gap-2 flex-wrap align-items-center">
+        <span class="text-muted me-auto">{{ rev.created_by }} · {{ rev.created_at|date:"Y.m.d H:i" }}</span>
+        {% if editable and not contract %}
+          {% if rev.kind == 'design' %}<a href="?mode=edit&kind=quote&source={{ rev.id }}" class="btn btn-primary btn-sm">이 설계로 견적 작성</a>{% endif %}
+          <a class="btn btn-outline-primary btn-sm" href="?mode=edit&kind={{ rev.kind }}&source={{ rev.id }}">복사하여 수정</a>
+        {% endif %}
+        {% if editable and rev.kind != 'change' or editable and rev.applied_at %}
+          {% if not rev.submitted_at %}
+          <form method="post" data-estimate data-confirm="문서 상태만 기록합니다. 외부로 전송하지 않습니다. 계속할까요?">
+            {% csrf_token %}<input type="hidden" name="revision" value="{{ rev.id }}">
+            <input type="hidden" name="action" value="{% if rev.issued_at %}submit{% else %}issue{% endif %}">
+            <button class="btn btn-outline-primary btn-sm">{% if rev.issued_at %}제출 완료 기록{% else %}발행 기록{% endif %}</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        <button class="btn btn-light btn-sm" onclick="window.print()">인쇄 / PDF</button>
+      </div>
+      <p class="no-print text-muted small">
+        {% if s.basis %}작성 기준 · {{ s.basis }} {% if s.basis_total %}{{ s.basis_total|intcomma }}원{% endif %}{% endif %}
+        {% if s.award %} / 수주 · {{ s.award }}{% endif %}
+        {% if rev.issued_at %} / 발행 {{ rev.issued_at|date:"Y.m.d" }}{% endif %}
+        {% if rev.submitted_at %} / 제출 {{ rev.submitted_at|date:"Y.m.d" }}{% endif %}
+      </p>
+      {% if s.docs %}
+        {% for doc in s.docs %}<section class="document">
+          <h2 class="text-center py-4">{{ doc.title }}</h2>
+          <p>수신 · {{ s.client }} 귀하</p><p>계약번호 · {{ s.code }}</p>
+          <h4>{{ s.name }}</h4><p>계약금액 · {{ s.total|intcomma }}원<br>계약기간 · {{ s.start }} ~ {{ s.end }}</p>
+          <div class="multiline my-5">{{ doc.body }}</div>
+          <p class="text-center">{{ s.day }}</p><h4 class="text-end">{{ s.company }}　{{ s.representative|default:"" }} (인)</h4>
+        </section>{% endfor %}
+      {% else %}
+        {% include "geoflow_ops/estimates/paper.html" %}
+      {% endif %}
+    </div></div>
+    {% else %}<div class="card card-body">최초 내역을 입력하면 설계변경을 작성할 수 있습니다.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

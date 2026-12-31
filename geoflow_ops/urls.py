@@ -1,4 +1,4 @@
-from . import views_saved_filters, contract_sheet_api
+from . import views_saved_filters, contract_sheet_api, views_estimates
 from django.urls import path
 from . import views_contracts, views_projects, views_employees, views_catalog, views_myinfo, views_uploads, views_events, views_workboard, views_contract_access, views_calendar
 from . import security_views, upload_guard_views, employee_security_views, event_security_views, settings_security_views, myinfo_security_views, finance_security_views, finance_attachment_views, finance_documents_views
@@ -12,6 +12,10 @@ from .finance_contract_settlement import contract_settlement
 
 from .finance_clobe import clobe_finance, check_clobe, diagnose_clobe
 urlpatterns = [
+    path("estimates/", views_estimates.index, name="estimate_list"),
+    path("estimates/new/", views_estimates.workspace, name="estimate_new"),
+    path("estimates/<uuid:pk>/", views_estimates.workspace, name="estimate_detail"),
+    path("contracts/<uuid:pk>/bills/", views_estimates.workspace, {"contract": True}, name="contract_bills"),
     path("contracts/<uuid:contract_id>/settlement/", contract_settlement, name="contract_settlement"),
     path("finance/overview/", finance_overview.overview, name="finance_overview"),
     path("contracts/<uuid:contract_id>/finance/", finance_overview.contract_finance, name="contract_finance"),
