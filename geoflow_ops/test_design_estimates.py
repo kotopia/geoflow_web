@@ -82,6 +82,7 @@ class DesignTests(SimpleTestCase):
         for f in data["facilities"]:
             f.pop("joint_count")
         doc, graph=design.build(data)
+        self.assertEqual(doc["total"],11100000)
         self.assertEqual(graph.sheets["기준점_산출근거"][1][1],"0")
         self.assertNotIn("4급 기준점 설치·측량",[r["item"] for r in doc["rows"]])
         self.assertNotIn("현지검측",str(graph.sheets))

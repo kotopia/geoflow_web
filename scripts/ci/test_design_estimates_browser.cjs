@@ -34,7 +34,7 @@ const assert = require('assert/strict');
       await page.goto('http://fixture.local/');
       await page.waitForSelector('#facilities select');
       await page.getByRole('button', {name:'산식 확인', exact:true}).click();
-      await page.waitForFunction(() => document.getElementById('design-total').textContent.includes('11,000,000'));
+      await page.waitForFunction(() => document.getElementById('design-total').textContent.includes('11,100,000'));
       await page.getByRole('button', {name:'일위대가', exact:true}).click();
       await page.waitForSelector('#design-result-body table');
       await page.getByRole('button', {name:'설계 개요', exact:true}).click();
