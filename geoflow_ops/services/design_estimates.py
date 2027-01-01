@@ -56,7 +56,7 @@ def string(value, label, limit=160):
 
 def terrain(values, labels):
     require(isinstance(values, list) and len(values) == len(labels), "지형 항목을 확인하세요.")
-    result = [number(v, label, high=100) for v, label in zip(values, labels)]
+    result = [number(v, label, high=100, places=2) for v, label in zip(values, labels)]
     require(sum(result) == 100, "지형별 비율의 합은 100%여야 합니다.")
     return result
 
@@ -83,11 +83,11 @@ def validate(data):
     if clean["year"] != 2026 or any(clean["rates"][k] != default for k,(_,default) in PRICES.items()):
         require(clean["rate_source"] != "2026년 제공 설계내역서", "변경 단가의 실제 출처를 입력하세요.")
     facilities = data.get("facilities")
-    require(isinstance(facilities, list) and 1 <= len(facilities) <= len(FACILITIES), "시설물은 1~8종 선택하세요.")
+    require(isinstance(facilities, list) and 1 <= len(facilities) <= len(FACILITIES)+1, "시설물은 1~9종 선택하세요.")
     kinds = set()
     clean["facilities"] = []
     for f in facilities:
-        require(isinstance(f, dict) and isinstance(f.get("kind"), str) and f["kind"] in FACILITIES
+        require(isinstance(f, dict) and isinstance(f.get("kind"), str) and (f["kind"] in FACILITIES or f["kind"] == "other")
                 and f["kind"] not in kinds, "시설물 종류는 중복할 수 없습니다.")
         kinds.add(f["kind"])
         joint = f.get("joint_count")
@@ -96,19 +96,38 @@ def validate(data):
             for k, label in LINES.items()
         }, "joint_count": int(number(1 if joint in (None, "") else joint,
                                      "공동구축 종류 수", 1, len(facilities), 0))}
+        if f["kind"] == "other":
+            item["name"] = string(f.get("name"), "기타 시설물명", 32)
+            require(item["name"] not in {label for label, _ in FACILITIES.values()},
+                    "목록에 있는 시설물은 해당 종류를 선택하세요.")
+            basis = f.get("basis")
+            require(isinstance(basis, str) and basis in FACILITIES and basis != "road",
+                    "기타 시설물의 적용 기준을 선택하세요.")
+            item["basis"] = basis
         require(sum(item[k] for k in LINES) > 0, "시설물마다 양의 사업 연장을 입력하세요.")
         if f["kind"] == "road":
             require(not item["exposed"] and not item["detect"], "도로는 원본 기타(선형) 조사만 적용할 수 있습니다.")
         clean["facilities"].append(item)
-    point = data.get("point_length")
+    mode = data.get("point_mode", "legacy")
+    require(mode in ("auto", "manual", "none", "legacy"), "기준점 산출 방식을 확인하세요.")
+    clean["point_mode"] = mode
+    point = data.get("point_length") if mode == "legacy" else 0
+    if mode == "auto":
+        kind = data.get("point_source")
+        require(isinstance(kind, str) and kind in kinds, "기준 연장 시설물을 선택하세요.")
+        clean["point_source"] = kind
+        point = sum(f[k] for f in clean["facilities"] if f["kind"] == kind for k in LINES)
+    elif mode == "manual":
+        clean["point_count"] = int(number(data.get("point_count"), "기준점 수량", 1, 100000, 0))
     clean["point_length"] = number(0 if point in (None, "") else point, "기준점 측량 연장")
     for key, label in (("area","도면 제작 면적"),
                        ("spacing","점간거리"),("overhead","제경비"),("fee","기술료")):
-        clean[key] = number(data.get(key), label, low=1 if key=="spacing" else 0,
+        value = 500 if key == "spacing" and mode in ("none", "manual") else data.get(key)
+        clean[key] = number(value, label, low=1 if key=="spacing" else 0,
                             high=200 if key in ("overhead","fee") else 100000)
     total_length = sum(f[k] for f in clean["facilities"] for k in LINES)
     require(clean["point_length"] <= total_length, "기준점 연장이 전체 작업 연장을 초과합니다.")
-    clean["point_terrain"] = terrain(data.get("point_terrain"), PT)
+    clean["point_terrain"] = terrain(data.get("point_terrain"), PT) if mode != "none" else [0]*len(PT)
     clean["map_terrain"] = terrain(data.get("map_terrain"), DB)
     return clean
 
@@ -189,6 +208,12 @@ class Graph:
         return self.row(sheet, name, value, unit)[1]
 
 
+def facility_info(f):
+    if f["kind"] == "other":
+        return f["name"], FACILITIES[f["basis"]][1]
+    return FACILITIES[f["kind"]]
+
+
 def build(raw):
     data = validate(raw)
     g = Graph()
@@ -199,20 +224,30 @@ def build(raw):
             g.row(s,label,data[key])
     g.row(inputs,"사업물량","수량","단위")
     g.row(inputs,"품셈 기준","2026년 제공 원본 / 축척 1:1000")
+    mode = data["point_mode"]
     facility_quantities = []
     for f in data["facilities"]:
-        label, _ = FACILITIES[f["kind"]]
+        label, _ = facility_info(f)
         g.row(inputs, label)
+        if f["kind"] == "other":
+            g.row(inputs, "적용 기준", FACILITIES[f["basis"]][0])
         lengths = {k: g.entry(inputs, "도로 선형 조사" if f["kind"] == "road" else title, f[k], "km")
                    for k, title in LINES.items() if f[k]}
         length = g.entry(inputs, "시설물 총연장", sum(lengths.values()), "km")
+        if mode == "auto" and data["point_source"] == f["kind"]:
+            point_source, point_label = length, label
         joint = g.entry(inputs, "공동구축 종류 수", f["joint_count"], "종")
         facility_quantities.append((lengths, length, joint))
 
     g.row(inputs, "공통 작업량", "수량", "단위")
     vals = {k:g.entry(inputs,label,data[k],u) for k,label,u in (
-        ("point_length","기준점 측량 연장","km"),("area","사업 면적","㎢"),("spacing","점간거리","m"),
+        ("area","사업 면적","㎢"),
         ("overhead","제경비","%"),("fee","기술료","%"))}
+    if mode in ("legacy", "auto"):
+        if mode == "auto":
+            g.row(inputs, "기준 연장 시설물", point_label)
+        vals["point_length"] = g.entry(inputs, "기준점 측량 연장", point_source if mode == "auto" else data["point_length"], "km")
+        vals["spacing"] = g.entry(inputs, "점간거리", data["spacing"], "m")
     g.row(labor,"직종","원/인")
     g.row(material,"품명","원")
     for sheet in (cover, review_cover, review):
@@ -227,12 +262,19 @@ def build(raw):
     def weight(sheet, name, refs, factors, places):
         return g.entry(sheet,name,rounding(sum(n*D(f)/100 for n,f in zip(refs,factors)),places))
 
-    point_refs = terrain_cells("기준점 측량", data["point_terrain"], PT)
     gis_refs = terrain_cells("GIS 구축", data["map_terrain"], DB)
-    pt = weight(points,"기준점 지형계수",point_refs,("1.3","1.15","1","1.1","1.2"),3)
     map_factor = weight(db,"공통 도면 지형계수",gis_refs,(".71",".71",".78","1","1.06","1.16"),3)
-    count = g.entry(points,"4급 기준점 수량",choose(vals["point_length"],">",0,extreme("MAX",2,rounding(vals["point_length"]*1000/vals["spacing"],0,ROUND_HALF_UP)),0),"점")
-    work = g.entry(points,"작업량 계수",extreme("MIN",D("1.8"),extreme("MAX",D(".9"),rounding(D(".8")+30/(count+10),3))))
+    if mode == "none":
+        del g.sheets[points]
+    else:
+        point_refs = terrain_cells("기준점 측량", data["point_terrain"], PT)
+        pt = weight(points,"기준점 지형계수",point_refs,("1.3","1.15","1","1.1","1.2"),3)
+        if mode == "manual":
+            direct_count = g.entry(inputs, "기준점 직접 입력", data["point_count"], "점")
+            count = g.entry(points, "4급 기준점 수량", direct_count, "점")
+        else:
+            count = g.entry(points,"4급 기준점 수량",choose(vals["point_length"],">",0,extreme("MAX",2,rounding(vals["point_length"]*1000/vals["spacing"],0,ROUND_HALF_UP)),0),"점")
+        work = g.entry(points,"작업량 계수",extreme("MIN",D("1.8"),extreme("MAX",D(".9"),rounding(D(".8")+30/(count+10),3))))
     g.row(unit,"공정","직종/비목","수량","단가","금액")
     g.row(summary,"공정","단위","수량","재료 단가","노무 단가","경비 단가","재료비","노무비","경비","합계")
     rows = []
@@ -258,18 +300,19 @@ def build(raw):
         rows.append({"item":label,"unit":u,"qty":format(qty.v,"f"),"price":int(sum(n.v for n in components)),
                      "amount":int(sum(n.v for n in totals))})
 
-    if not data["point_length"]:
-        g.row(cover, "기준점 측량", "미산정")
-        g.row(points, "기준점 측량", "미산정")
-    point_days={}
-    for k,a,b in zip(("senior","middle","junior","assistant","laborer"),(10,12,14,0,0),("21.5",23,23,40,6)):
-        inner=rounding(pt*work*a/150,2); outer=rounding(pt*work*D(str(b))/150,2)
-        point_days[k]=g.row(points,PRICES[k][0],inner,outer,inner+outer)[-1]
-    add("4급 기준점 설치·측량","점",count,point_days,mat=rates["pin"])
+    if mode != "none":
+        if mode == "legacy" and not data["point_length"]:
+            g.row(cover, "기준점 측량", "미산정")
+            g.row(points, "기준점 측량", "미산정")
+        point_days={}
+        for k,a,b in zip(("senior","middle","junior","assistant","laborer"),(10,12,14,0,0),("21.5",23,23,40,6)):
+            inner=rounding(pt*work*a/150,2); outer=rounding(pt*work*D(str(b))/150,2)
+            point_days[k]=g.row(points,PRICES[k][0],inner,outer,inner+outer)[-1]
+        add("4급 기준점 설치·측량","점",count,point_days,mat=rates["pin"])
     computer = rates["pc"]+rates["monitor"]+rates["software"]
     crew=("middle","junior","tech","assistant")
     for f, (lengths, length, joint) in zip(data["facilities"], facility_quantities):
-        label,coef = FACILITIES[f["kind"]]
+        label,coef = facility_info(f)
         terrain_factor=weight(db,label+" 지형계수",gis_refs,("1.68","1",".78",".65",".65",".65"),2)
         coefficient=g.entry(db,label+" 시설물 계수",D(coef))
         adjusted=g.entry(db,label+" 1km 보정 연장",terrain_factor*coefficient*1000,"m")

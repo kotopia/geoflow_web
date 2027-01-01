@@ -1,6 +1,36 @@
 {% extends "geoflow_ops/estimates/layout.html" %}
 {% load static humanize l10n %}
 {% block page %}
+<style>
+#gis-design .terrain-heading{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.3rem;font-weight:600;margin:1.1rem 0 .6rem}
+#gis-design .strip,#facility-picker{display:flex;gap:0;width:100%}
+#gis-design .strip{overflow:hidden;border-radius:.4rem}
+#gis-design .strip button,#facility-picker button,#point-modes button{flex:1 1 0;min-width:0;font-weight:600;padding:.5rem .05rem;font-size:clamp(10px,2.7vw,14px);word-break:keep-all}
+#gis-design .strip button{aspect-ratio: .88;max-height:148px;display:flex;justify-content:center;align-items:flex-start;background-repeat:no-repeat;border:0;background-color:#b6dbfa;background-position-y:bottom;box-shadow:inset 0 0 0 1px #fff7;color:#204369}
+#gis-design button[aria-pressed=false].picture{filter:grayscale(1);opacity:.72}
+#gis-design .strip button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #3b7ddd;color:#084b9a}
+#gis-design .picture:focus-visible{outline:3px solid #152b49;outline-offset:-4px}
+#facility-picker{gap:3px}
+#facility-picker button{border:1px solid #d7dfeb;border-radius:.4rem;background:white;color:#33455c}
+#facility-picker button[aria-pressed=true]{border-color:#3b7ddd;color:#1756ae;background:#edf5ff}
+#facility-picker svg{display:block;width:100%;max-width:78px;margin:auto}
+#gis-design [hidden]{display:none!important}
+#gis-design .share{display:grid;grid-template-columns:5em minmax(0,1fr) 5.7em 1em;align-items:center;gap:.4rem;margin-top:.6rem}
+#gis-design .share input{min-width:0;width:100%;accent-color:#3b7ddd}
+#gis-design .share input[type=number]{text-align:right;padding:.35rem .2rem}
+#gis-design .work-title{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-bottom:.6rem}
+#gis-design .work-title strong{overflow-wrap:anywhere}
+#gis-design .work-title b{margin-left:auto}
+#point-options label{max-width:100%;flex:1;min-width:7rem}
+#point-options select{max-width:100%}
+@media(max-width:575px){
+ #gis-design .card-body{padding:1rem .75rem}
+ #gis-design .share,#gis-design .work-title{font-size:13px}
+ #gis-design .work-title button{padding:.2rem .35rem}
+ #facilities .form-select,#facilities .form-control{min-width:0;padding-left:.35rem;font-size:13px}
+ #facility-picker{gap:2px}
+}
+</style>
 <div class="d-flex align-items-center justify-content-between flex-wrap mb-3">
   <h1 class="h3 mb-0">{{ heading }} 작성</h1>
   <a class="btn btn-outline-secondary" href="?mode=edit&kind={{ kind }}&pricing=manual{% if source %}&source={{ source.pk }}{% endif %}">직접 입력 방식</a>
@@ -39,28 +69,35 @@
     <div class="col-xl-8">
       <section data-pane="input">
         <div class="card"><div class="card-body">
-          <h2 class="h5">지형 구분</h2>
-          <div class="row g-3">
-            <details class="col-md-6"><summary>기준점 측량 · <span id="point-summary"></span></summary><div id="point-terrain" class="row g-2 mt-1"></div></details>
-            <details class="col-md-6"><summary>GIS 구축 · <span id="map-summary"></span></summary><div id="map-terrain" class="row g-2 mt-1"></div></details>
+          <h2 class="h4"><span class="badge bg-light text-primary me-2">01</span>기준점 측량</h2>
+          <div id="point-modes" class="d-flex gap-1 my-3"></div>
+          <div id="point-options" class="d-flex align-items-end gap-2 flex-wrap mb-2">
+            <label id="source-label">기준 연장<select id="point-source" class="form-select"></select></label>
+            <label id="spacing-label">점간거리 (m)<input type="number" min="1" step=".001" class="form-control" data-key="spacing"></label>
+            <label id="count-label">기준점 수량 (점)<input class="form-control" id="point-count" type="number" min="1" max="100000" step="1"></label>
+            <label id="legacy-label">기존 기준점 연장 (km)<input class="form-control" type="number" min="0" step=".001" data-key="point_length"></label>
+            <strong id="point-status" class="text-primary mb-2"></strong>
           </div>
-          <hr>
-          <h2 class="h5">기준점 및 공통 작업</h2>
-          <div class="row g-3">
-            <label class="col-md-6">기준점 측량 연장 (km) · 선택<input type="number" min="0" step=".001" class="form-control" data-key="point_length" placeholder="비워두면 미산정"></label>
-            <label class="col-md-6">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
+          <div id="point-land">
+            <div class="terrain-heading">기준점 지형 구분<small id="point-summary" aria-live="polite"></small></div>
+            <div id="point-terrain"></div>
           </div>
         </div></div>
         <div class="card"><div class="card-body">
-          <div class="d-flex justify-content-between align-items-center"><h2 class="h5">GIS 시설물 및 작업량</h2><button class="btn btn-outline-primary btn-sm" type="button" id="add-facility">+ 시설물 추가</button></div>
+          <h2 class="h4"><span class="badge bg-light text-primary me-2">02</span>GIS DB 구축</h2>
+          <h3 class="h5 mt-3">시설물 종류</h3>
+          <div id="facility-picker"></div>
+          <div id="other-options" class="my-2 d-flex flex-wrap gap-2"></div>
           <div id="facilities"></div>
+          <div class="terrain-heading">GIS 지형 구분 · 시설물 공통<small id="map-summary" aria-live="polite"></small></div>
+          <div id="map-terrain"></div>
+          <label class="my-3">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
           <p class="small text-muted mb-0">도로는 제공 원본의 기타 선형 조사·DB 편집만 적용합니다. 도로 면적·도로대장 전용 품셈은 별도 기준이 필요합니다.</p>
         </div></div>
         <details class="card" style="display:block"><summary class="card-body">추가 산정 옵션 · 공동구축 보정 및 요율</summary>
           <div class="card-body pt-0">
             <div id="joint-options" class="row g-2 mb-3"></div>
             <div class="row g-2">
-              <label class="col-sm-4">점간거리 (m)<input type="number" min="1" step=".001" class="form-control" data-key="spacing"></label>
               <label class="col-sm-4">제경비 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="overhead"></label>
               <label class="col-sm-4">기술료 (%)<input class="form-control" type="number" min="0" max="200" step=".001" data-key="fee"></label>
             </div>
@@ -106,4 +143,4 @@
 {{ rates|json_script:"design-rates" }}
 {{ rate_sets|json_script:"design-rate-sets" }}
 {% endblock %}
-{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}?v=shared-terrain"></script>{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}?v=gis-landscape-2"></script>{% endblock %}

@@ -99,6 +99,38 @@ class DesignTests(SimpleTestCase):
         data["map_terrain"]=[100,0,0,0,0,0]
         self.assertNotEqual(design.build(data)[0]["total"],doc["total"])
 
+    def test_landscape_modes_and_linked_workbook(self):
+        raw = dict(sample(), point_mode="auto", point_source="water",
+                   map_terrain=[0,"50.01","9.99",0,40,0],
+                   facilities=[dict(kind="water", survey=1, exposed="1.2")])
+        doc, graph = design.build(raw)
+        self.assertEqual(doc["design"]["inputs"]["point_length"], "2.2")
+        self.assertEqual(graph.sheets["기준점_산출근거"][1][1], "4")
+        book = load_workbook(BytesIO(design.workbook(doc)))
+        cells = {a.value:b for a,b,*_ in book["사업물량"].rows}
+        self.assertIn(cells["시설물 총연장"].coordinate, cells["기준점 측량 연장"].value)
+        raw.update(point_mode="manual", point_count=7, spacing="")
+        doc, graph = design.build(raw)
+        self.assertEqual(graph.sheets["기준점_산출근거"][1][1], "7")
+        self.assertEqual(design.build(doc["design"]["inputs"])[0]["total"], doc["total"])
+        raw.update(point_mode="none", point_terrain=[])
+        doc, graph = design.build(raw)
+        self.assertNotIn("기준점", str(graph.sheets))
+        self.assertNotIn("기준점_산출근거", load_workbook(BytesIO(design.workbook(doc))).sheetnames)
+
+    def test_other_basis_and_ratio_validation(self):
+        other = dict(kind="other", name="크린넷", survey=1)
+        with self.assertRaises(ValidationError):
+            design.build(dict(sample(), facilities=[other]))
+        other["basis"] = "heat"
+        self.assertIn("크린넷", str(design.build(dict(sample(), facilities=[other]))[1].sheets))
+        for change in (dict(point_mode="manual", point_count="1.5"),
+                       dict(point_mode="auto", point_source="road"),
+                       dict(map_terrain=["0.001","99.999",0,0,0,0]),
+                       dict(point_terrain=[0,"99.99",0,0,0])):
+            with self.assertRaises(ValidationError):
+                design.build(dict(sample(), **change))
+
     def test_invalid_inputs(self):
         invalid = [
             dict(point_length="-1"),dict(point_length=".2"),dict(year=2027),
