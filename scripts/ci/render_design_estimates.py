@@ -36,7 +36,7 @@ engine = Engine(
     },
 )
 raw = design.default_inputs()
-raw.update(project="검증용 사업", recipient="검증 기관")
+raw.update(point_mode="none", project="검증용 사업", recipient="검증 기관")
 raw["facilities"] = [
     {"kind":"water","exposed":".114"},
     {"kind":"sewer","detect":".114"},
