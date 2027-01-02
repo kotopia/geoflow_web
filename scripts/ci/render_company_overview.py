@@ -39,3 +39,14 @@ for section in ['basic','documents','performance','organization','references']:
 registration.items=[{'code':'8111159901','name':'정보시스템개발서비스','valid_from':'2025-03-27','expires_on':'2027-03-26'}, {'code':'8111159801','name':'패키지소프트웨어개발및도입서비스','valid_from':'2025-03-23','expires_on':'2027-03-22'}]
 (out/'detail.html').write_text(render_to_string('geoflow_ops/myinfo/company_overview.html',{**context,'section':'documents','filtered_documents':context['current_documents'],'detail_record':registration,'detail_kind':'registration','detail_title':registration.name,'detail_fields':[('발급기관',registration.issuer),('등록번호',registration.number)],'detail_history':context['current_documents'],'detail_can_edit':True,'detail_can_renew':True,'detail_evidence':[]}))
 (out/'basic-edit.html').write_text(render_to_string('geoflow_ops/myinfo/company_edit.html',{'obj':obj,'kind':'basic','form':MyOrgUnitForm(instance=obj),'profile_form':ProfileForm(instance=profile),'companies':[obj]},request=req))
+
+from geoflow_ops.company_assets import AssetForm, CompanyAsset, deadlines
+asset = CompanyAsset(company=obj, name='토털스테이션', identifier='SN-01', grade='1급',
+                     specification='3 mm', verification_until=date(2026,11,1))
+asset.dates = deadlines(asset, context['today'])
+asset.due = True
+assets = dict(context, section='assets', units=[obj], states=CompanyAsset.STATES, assets=[asset])
+for filename in ('assets', 'asset-new'):
+    if filename == 'asset-new':
+        assets.update(form=AssetForm(), purpose='company_asset')
+    (out/(filename+'.html')).write_text(render_to_string('geoflow_ops/myinfo/company_overview.html', assets, request=req))
