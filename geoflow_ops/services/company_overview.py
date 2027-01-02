@@ -8,7 +8,7 @@ from geoflow_ops.company_models import CompanyProfile, CompanyRevenue, CompanyHe
 from geoflow_ops.models import ProcessEvent, Attachment
 
 FORMS_KINDS = ('registration', 'revenue', 'headcount', 'credit', 'event')
-EVIDENCE_PURPOSE = {'registration':'business_registration', 'headcount':'business_registration', 'credit':'company_financial', 'revenue':'company_financial'}
+EVIDENCE_PURPOSE = {'asset':'company_asset', 'registration':'business_registration', 'headcount':'business_registration', 'credit':'company_financial', 'revenue':'company_financial'}
 
 
 def enabled(alias=None):

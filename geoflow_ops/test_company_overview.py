@@ -39,6 +39,24 @@ def request(method='get',data=None,url='/companies/'):
 
 
 class CompanyRulesTests(TestCase):
+    def test_asset_forms_and_expiry(self):
+        from .company_assets import AssetForm, deadlines
+        data = dict(kind='vehicle', name='차량', identifier='12가 3456', ownership='lease',
+                    grade='hidden', status='active', insurance_until='2027-02-01', inspection_until='2027-01-01')
+        form = AssetForm(data)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.instance.identifier, '12가3456')
+        self.assertEqual(form.instance.grade, '')
+        self.assertEqual([d[2] for d in deadlines(form.instance, date(2027,1,2))], [-1, 30])
+        invalid = AssetForm(dict(data, kind='equipment', verified_on='2027-01-02', verification_until='2027-01-01'))
+        self.assertIn('verification_until', invalid.errors)
+
+    def test_asset_tenant_mismatch_rejected_before_query(self):
+        with patch('geoflow_ops.services.entity_access.current_db_alias', return_value='other'):
+            with self.assertRaises(PermissionDenied):
+                views_company.overview(request(data={'section':'assets'}), uuid4())
+
+
     def test_negative_revenue_is_rejected_but_zero_is_real(self):
         data={'year':2025,'fiscal_on':'2025-12-31','amount':'-1','source':'재무제표'}
         self.assertFalse(RevenueForm(data).is_valid())
@@ -221,9 +239,14 @@ class CompanyDatabaseTests(TestCase):
         with cls.connection.schema_editor() as editor:
             cls.workspace_after=cls.workspace_migration.apply(cls.after,editor)
 
+        cls.asset_migration = import_module('geoflow_ops.migrations.0088_company_asset').Migration('0088_company_asset', 'webgisapp')
+        with cls.connection.schema_editor() as editor:
+            cls.asset_migration.apply(cls.workspace_after, editor)
+
     @classmethod
     def tearDownClass(cls):
         with cls.connection.schema_editor() as editor:
+            cls.asset_migration.unapply(cls.workspace_after, editor)
             cls.workspace_migration.unapply(cls.after,editor)
             cls.migration.unapply(cls.before,editor)
         with cls.connection.cursor() as cur:
@@ -366,3 +389,45 @@ class CompanyDatabaseTests(TestCase):
         with patch.object(views_company,'company_documents',return_value=[]),patch('geoflow_ops.services.employee_access.employee_access_policy',return_value=SimpleNamespace(can_manage_settings=False)):
             with self.assertRaises(Http404):
                 views_company.workspace(request(url=f'/companies/?section=performance&kind=headcount&record={row.pk}'),'company_test',self.company,{'finance':False})
+
+
+    def test_asset_save_reopen_scope_and_evidence(self):
+        from django.http import Http404
+        from .company_models import CompanyAsset
+        from . import company_assets
+        alias = 'company_test'
+        data = dict(kind='equipment', name='GNSS', identifier='abc1', status='active',
+                    specification='RTK', grade='A', ownership='owned', company_id=str(self.other.pk))
+        upload = Attachment.objects.using(alias).create(entity_type='orgunit', entity_id=self.company.pk,
+            purpose='company_asset', object_key=str(uuid4()), original_name='synthetic.pdf', size_bytes=1)
+        data['evidence'] = [str(upload.pk)]
+        url = '/?section=assets&new=1'
+        with patch.object(company_assets, 'authorize_scope_write', return_value=True), patch.object(company_assets.messages,'success'):
+            def save(payload, target=url):
+                return company_assets.ledger(request('post',payload,url=target),alias,self.company)
+            self.assertEqual(save(data).status_code,302)
+            obj = CompanyAsset.objects.using(alias).get(company_id=self.company.pk)
+            self.assertEqual((obj.identifier, obj.grade, obj.specification), ('ABC1','A','RTK'))
+            self.assertEqual(service.record_evidence(alias,self.company.pk,'asset',obj.pk).count(),1)
+            self.assertEqual(save(data).status_code,200)
+            self.assertEqual(save(dict(data,identifier='abc2')).status_code,302)
+            target='/?section=assets&record='+str(obj.pk)
+            html = company_assets.ledger(request(url=target),alias,self.company).content.decode()
+            self.assertIn('synthetic.pdf',html)
+            self.assertIn('RTK',html)
+            self.assertIn('asset-dialog',html)
+            with self.assertRaises(Http404):
+                company_assets.ledger(request(url=target),alias,self.other)
+            changes=dict(data,revision=obj.updated_at.isoformat(),grade='B',evidence=[])
+            self.assertEqual(save(changes,target).status_code,302)
+            self.assertEqual(save(changes,target).status_code,200)
+            obj.refresh_from_db(using=alias)
+            self.assertEqual(obj.grade,'B')
+            self.assertFalse(service.record_evidence(alias,self.company.pk,'asset',obj.pk).exists())
+            self.assertTrue(Attachment.objects.using(alias).filter(pk=upload.pk).exists())
+            with self.assertRaises(ValidationError):
+                service.validate_evidence(alias,self.other.pk,'asset',[upload.pk])
+        with patch.object(company_assets, 'authorize_scope_write', return_value=False):
+            with self.assertRaises(PermissionDenied):
+                company_assets.ledger(request('post',data,url=url),alias,self.company)
+            self.assertNotIn('type="submit"',company_assets.ledger(request(url=target),alias,self.company).content.decode().split('id="company-fact-form"')[1].split('</form>')[0])

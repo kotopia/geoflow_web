@@ -35,6 +35,7 @@ DIRECT_UPLOAD_PURPOSES = {
     ("partner", "doc"),
     ("event", "doc"),
     ("orgunit", "company_financial"),
+    ("orgunit", "company_asset"),
     ("orgunit", "business_registration"),
     ("orgunit", "certification_evaluation"),
 }

@@ -1,0 +1,84 @@
+{% url 'tenant:myinfo_orgunit_detail' obj.pk as company_url %}
+<div id="asset-register">
+  <div class="row g-3 mb-3 company-stats">
+    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="all">전체 보유<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="equipment">보유 장비<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="vehicle">차량<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="due">만료 임박 · 30일 이내<strong class="fs-3 mt-1 text-warning"></strong></button></div>
+  </div>
+  <section class="card">
+    <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+      <div class="btn-group" aria-label="자산 구분">
+        <button class="btn btn-outline-primary" data-filter="all">전체</button>
+        <button class="btn btn-outline-primary" data-filter="equipment">장비</button>
+        <button class="btn btn-outline-primary" data-filter="vehicle">차량</button>
+      </div>
+      <select class="form-select w-auto" id="asset-unit" aria-label="소속"><option value="">전체 소속</option>
+        {% for unit in units %}<option data-url="{% url 'tenant:myinfo_orgunit_detail' unit.pk %}" value="{{ unit.pk }}">{{ unit.name }}</option>{% endfor %}
+      </select>
+      <select class="form-select w-auto" id="asset-status" aria-label="사용 상태"><option value="">전체 상태</option>
+        {% for key,label in states %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+      <input class="form-control ms-auto" style="max-width:285px" type="search" id="asset-query" aria-label="대장 검색" placeholder="명칭, 모델명, 제조번호, 차량번호 검색">
+      <button class="btn btn-outline-secondary" id="asset-reset">초기화</button>
+      {% if can_edit %}<a class="btn btn-primary" id="asset-add" href="?section=assets&amp;new=1">＋ 장비·차량 등록</a>{% endif %}
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light"><tr><th>구분</th><th>장비명 / 차량명</th><th>제조번호 / 차량번호</th><th>소속</th><th>관리 담당자</th><th>사용 상태</th><th>만료일</th></tr></thead>
+        <tbody>
+          {% for item in assets %}
+          <tr data-kind="{{ item.kind }}" data-unit="{{ item.company_id }}" data-status="{{ item.status }}" data-due="{{ item.due|yesno:'1,0' }}" style="cursor:pointer">
+            <td><span class="badge {% if item.kind == 'equipment' %}bg-primary{% else %}bg-secondary{% endif %}">{{ item.get_kind_display }}</span></td>
+            <td><a class="fw-bold text-body" href="{% url 'tenant:myinfo_orgunit_detail' item.company_id %}?section=assets&amp;record={{ item.pk }}">{{ item.name }}</a>
+              <div class="text-muted small">{% if item.model_year %}{{ item.model_year|stringformat:"d" }}년식{% else %}{{ item.model }}{% endif %}</div></td>
+            <td>{{ item.identifier }}</td><td>{{ item.company.name }}</td><td>{{ item.manager|default:"–" }}</td>
+            <td><span class="badge {% if item.status == 'active' %}bg-success{% else %}bg-secondary{% endif %}">{{ item.get_status_display }}</span></td>
+            <td>{% for label,date,days in item.dates %}<div class="text-nowrap">{{ label }} {{ date|date:"Y-m-d" }}
+              {% if days < 0 %}<span class="badge bg-danger">만료</span>{% elif days <= 30 %}<span class="badge bg-warning text-dark">{% if days %}D-{{ days }}{% else %}오늘{% endif %}</span>{% endif %}</div>{% empty %}–{% endfor %}</td>
+          </tr>
+          {% endfor %}
+          <tr id="asset-empty" {% if assets %}hidden{% endif %}><td colspan="7" class="text-center py-5 text-muted">조건에 맞는 장비·차량이 없습니다.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body d-flex justify-content-between text-muted"><span id="asset-count" aria-live="polite"></span><span>행을 선택하면 상세 정보와 증빙이 열립니다.　{{ today|date:"Y-m-d" }} 기준</span></div>
+  </section>
+</div>
+{% if form %}
+<dialog id="asset-dialog" class="border-0 rounded shadow p-0" style="width:740px;max-height:92vh">
+  <div class="company-editor p-4" {% if can_edit %}id="company-editor"{% endif %} data-company="{{ obj.pk }}">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h4 m-0">장비·차량 {% if record_id %}상세{% if can_edit %} · 수정{% endif %}{% else %}등록{% endif %}</h2>
+      <a class="btn-close" aria-label="닫기" href="{{ company_url }}?section=assets"></a>
+    </div>
+    <form id="company-fact-form" data-purpose="{{ purpose }}" method="post" action="{% url 'tenant:myinfo_orgunit_update' obj.pk %}?section=assets&amp;{% if record_id %}record={{ record_id }}{% else %}new=1{% endif %}">
+      {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}">
+      {{ form.non_field_errors }}
+      <fieldset {% if not can_edit %}disabled{% endif %}>
+        <div class="row g-3">
+          <div class="col-6"><label class="form-label">소속</label><input class="form-control" disabled value="{{ obj.name }}"></div>
+          {% for field in form %}
+          <div class="col-6" data-field="{{ field.name }}">
+            <label class="form-label" for="{{ field.id_for_label }}"><span>{{ field.label }}</span>{% if field.field.required %} *{% endif %}</label>
+            {{ field }}<div class="text-danger">{{ field.errors }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% if can_edit %}
+        {% include 'geoflow_ops/myinfo/_company_evidence.html' %}
+        <div id="company-save-status" class="text-danger" role="status"></div>
+      {% else %}
+        <h3 class="h6 mt-3">증빙파일</h3>
+        {% for attachment in attachments %}<button type="button" class="btn btn-light btn-download-att" data-att-id="{{ attachment.pk }}">{{ attachment.original_name }}</button>{% empty %}등록된 파일이 없습니다.{% endfor %}
+      {% endif %}
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <a class="btn btn-outline-secondary" href="{{ company_url }}?section=assets">{% if can_edit %}취소{% else %}닫기{% endif %}</a>
+        {% if can_edit %}<button class="btn btn-primary" type="submit">저장</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}

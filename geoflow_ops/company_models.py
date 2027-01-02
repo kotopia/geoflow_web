@@ -95,3 +95,35 @@ class CompanyEvidence(CompanyFact):
     class Meta(CompanyFact.Meta):
         db_table = '"ops"."company_evidence"'
         constraints = [models.UniqueConstraint(fields=['record_kind','record_id','attachment'], name='company_evidence_unique')]
+
+
+class CompanyAsset(CompanyFact):
+    EQUIPMENT = 'equipment'
+    VEHICLE = 'vehicle'
+    KINDS = [(EQUIPMENT, '장비'), (VEHICLE, '차량')]
+    STATES = [('active', '사용 중'), ('service', '점검 중'), ('stored', '보관 중')]
+    OWNERSHIP = [('owned', '자체 보유'), ('lease', '리스'), ('rental', '렌트'), ('hire', '임차')]
+    kind = models.CharField('구분', max_length=12, choices=KINDS, default=EQUIPMENT)
+    name = models.CharField('명칭', max_length=120)
+    identifier = models.CharField('식별번호', max_length=100)
+    model = models.CharField('모델명', max_length=100, blank=True)
+    specification = models.CharField('규격', max_length=200, blank=True)
+    grade = models.CharField('등급', max_length=80, blank=True)
+    model_year = models.PositiveSmallIntegerField('연식', null=True, blank=True,
+        validators=[MinValueValidator(1000), MaxValueValidator(9999)])
+    ownership = models.CharField('보유 형태', max_length=12, choices=OWNERSHIP, default='owned')
+    manager = models.CharField('관리 담당자', max_length=100, blank=True)
+    acquired_on = models.DateField('취득일', null=True, blank=True)
+    cost = models.DecimalField('취득금액 (원)', max_digits=18, decimal_places=0, null=True,
+                               blank=True, validators=[MinValueValidator(0)])
+    status = models.CharField('사용 상태', max_length=12, choices=STATES, default='active')
+    verified_on = models.DateField('검정일', null=True, blank=True)
+    verification_until = models.DateField('검정 만료일', null=True, blank=True)
+    inspection_until = models.DateField('정기검사 만료일', null=True, blank=True)
+    insurance_until = models.DateField('보험 만료일', null=True, blank=True)
+
+    class Meta(CompanyFact.Meta):
+        db_table = '"ops"."company_asset"'
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'kind', 'identifier'], name='company_asset_identifier'),
+        ]

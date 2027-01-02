@@ -64,6 +64,9 @@ def home(request):
 def overview(request, pk):
     alias, obj = access(request, pk)
     request.session['company_overview:' + alias] = str(obj.pk)
+    if request.GET.get('section') == 'assets':
+        from .company_assets import ledger
+        return ledger(request, alias, obj)
     try:
         years = int(request.GET.get('years', 5))
     except (ValueError, TypeError):
@@ -179,6 +182,11 @@ def _forms_context(alias, obj, kind, form, record, request):
 def edit(request, pk):
     alias, obj = access(request,pk,write=True)
     kind = request.GET.get('section','basic')
+    if kind == 'assets':
+        from .company_assets import ledger
+        if not authorize_scope_read(request, alias, 'orgunit', obj.pk):
+            raise PermissionDenied
+        return ledger(request, alias, obj)
     if kind not in {*RECORDS,'basic','organization','documents','event'}:
         raise Http404
     if kind in {'revenue','credit'} and not can_edit_finance(request):

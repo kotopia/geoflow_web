@@ -2,7 +2,7 @@
   'use strict';
   const switcher = document.getElementById('company-switch');
   if (switcher) switcher.addEventListener('change', () => { window.location.assign(switcher.value); });
-  if (window.initAttachmentActions) window.initAttachmentActions({root: document});
+  if (!document.getElementById('company-editor') && window.initAttachmentActions) window.initAttachmentActions({root: document});
   const detail = document.getElementById('company-detail');
   if (detail) {
     document.body.style.overflow = 'hidden';
