@@ -67,6 +67,37 @@ class DesignTests(SimpleTestCase):
         self.assertNotIn("지하매설물탐지기", html)
         self.assertIn("지하매설물탐지기", str(design.build(mixed())[0]["design"]["pages"]))
 
+    def test_print_headings_subtotals_and_applied_rates(self):
+        report = design.build(sample())[0]["design"]
+        pages = report["pages"]
+        html = get_template("geoflow_ops/estimates/design_pages.html").render({"report": report})
+        self.assertEqual(html.count("Sample"), 1)
+        self.assertEqual(pages[0]["subtotal"][4:11:2], ["16,000", "3,581,325", "25,807", "3,623,132"])
+        blocks = pages[-2]["blocks"]
+        self.assertEqual(len(blocks), 3)
+        rates = {row[0]: row[2:] for block in blocks for row in block["rows"]}
+        applied = 0
+        for i, unit in enumerate(pages[1:6], 1):
+            self.assertEqual(unit["subtitle"], pages[i+5]["subtitle"])
+            self.assertIn("건설표준품셈", pages[i+5]["reference"])
+            for row in unit["grid"]:
+                if row[2] == "인":
+                    price, refs = rates[row[0]]
+                    self.assertNotEqual(row[1], "0")
+                    self.assertEqual(row[5], price)
+                    self.assertIn(str(i), refs.split(", "))
+                    applied += 1
+        self.assertEqual(applied, 19)
+
+    def test_print_custom_rates_and_percentages(self):
+        data = dict(sample(), year=2027, rate_source="직접 입력", overhead="115", fee="21.5")
+        data["rates"]["engineer"] = 250000
+        pages = design.build(data)[0]["design"]["pages"]
+        for block in pages[-2]["blocks"]:
+            self.assertEqual(block["source"], "2027년 · 직접 입력")
+        self.assertEqual(pages[-2]["blocks"][1]["rows"][0][2], "250,000")
+        self.assertEqual([row[1] for row in pages[0]["fees"][:2]], ["115", "21.5"])
+
     def test_original_reference_and_all_facilities(self):
         for kind, total in (("water",9900000),("sewer",8500000),("gas",9700000),
                             ("power",9000000),("telecom",9000000)):
