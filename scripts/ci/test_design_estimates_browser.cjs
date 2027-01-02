@@ -38,6 +38,9 @@ const assert = require('assert/strict');
       await page.getByRole('button', {name:'일위대가', exact:true}).click();
       await page.waitForSelector('#design-result-body table');
       await page.getByRole('button', {name:'설계 개요', exact:true}).click();
+      assert.equal(await page.locator('#cut-unit').inputValue(), '100000');
+      assert.deepEqual(await page.locator('#cut-unit option').evaluateAll(items => items.map(e => e.value)),
+        ['1000','10000','100000','1000000']);
       const selected = page.locator('#facility-picker [aria-pressed=true]');
       assert.equal(await selected.count(),3);
       assert.equal(await page.locator('#point-land').isVisible(),false);
@@ -51,6 +54,11 @@ const assert = require('assert/strict');
       await terrain.getByRole('button',{name:'교외지',exact:true}).click();
       await terrain.getByLabel('시가지 비율 입력',{exact:true}).fill('90.01');
       assert.match(await page.locator('#map-summary').textContent(),/9.99% 부족/);
+      const slider = terrain.getByLabel('시가지 비율 조절',{exact:true});
+      assert.equal(await slider.inputValue(),'90.01');
+      await slider.press('ArrowRight');
+      assert.equal(await terrain.getByLabel('시가지 비율 입력',{exact:true}).inputValue(),'90.02');
+      await slider.press('ArrowLeft');
       await terrain.getByLabel('교외지 비율 입력',{exact:true}).fill('9.99');
       assert.match(await page.locator('#map-summary').textContent(),/100.00%/);
       assert.equal(await terrain.getByLabel('시가지 비율 입력',{exact:true}).inputValue(),'90.01');
@@ -64,14 +72,24 @@ const assert = require('assert/strict');
       await page.locator('[data-tab=preview]').click();
       await page.getByRole('button', {name:'산식 확인', exact:true}).click();
       await page.waitForSelector('#design-result-body table');
-      assert.equal(await page.locator('#design-result-body table').count(), 10);
+      // Three facilities × (survey + two edits), plus one common map. No control points.
+      assert.equal(await page.locator('#design-result-body .design-sheet').count(), 23);
+      assert.equal(await page.locator('#design-result-body [data-section="일위대가"]').count(), 10);
+      assert.equal(await page.locator('#design-result-body [data-section="basis"]').count(), 10);
+      assert.equal(await page.locator('#design-result-body [data-section="일위대가"] tbody tr').count(), 160);
+      assert.equal(await page.locator('#design-result-body table').count(), 27);
       const downloaded = page.waitForEvent('download');
       await page.getByRole('button', {name:'Excel 출력', exact:true}).click();
       assert.equal((await downloaded).suggestedFilename(),'design-estimate.xlsx');
       await page.evaluate(() => { window.print = () => { window.testPrint = true; }; });
       await page.getByRole('button', {name:'인쇄 / PDF', exact:true}).click();
       await page.waitForFunction(() => window.testPrint);
-      assert.equal(await page.locator('#design-print table').count(), 10);
+      // Three facilities × (survey + two edits), plus one common map. No control points.
+      assert.equal(await page.locator('#design-print .design-sheet').count(), 23);
+      assert.equal(await page.locator('#design-print [data-section="일위대가"]').count(), 10);
+      assert.equal(await page.locator('#design-print [data-section="basis"]').count(), 10);
+      assert.equal(await page.locator('#design-print [data-section="일위대가"] tbody tr').count(), 160);
+      assert.equal(await page.locator('#design-print table').count(), 27);
       if (width === 1440) {
         await page.emulateMedia({media:'print'});
         await page.pdf({path:path.join(fixture,'print.pdf'),preferCSSPageSize:true});
