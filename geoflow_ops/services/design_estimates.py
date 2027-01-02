@@ -22,6 +22,7 @@ FACILITIES = {
 PT = ("밀집시가지", "시가지", "평지", "산지", "산악지")
 DB = ("밀집시가지", "시가지", "교외지", "농경지", "구릉지", "산악지")
 LINES = {"exposed": "노출관로(실시간) 측량", "detect": "관로 조사/탐사", "survey": "관로 조사"}
+DEFAULT_RATE_SOURCE = "2026년 제공 설계내역서"
 PRICES = {
     "senior": ("고급기술자", 289265), "middle": ("중급기술자", 251596),
     "junior": ("초급기술자", 215609), "tech": ("중급기능사(측량)", 235899),
@@ -66,7 +67,7 @@ def terrain(values, labels):
 def default_inputs():
     return {
         "project": "", "service": "GIS DB구축 용역", "recipient": "",
-        "year": 2026, "rate_source": "2026년 제공 설계내역서",
+        "year": 2026, "rate_source": DEFAULT_RATE_SOURCE,
         "rates": {k: v for k, (_, v) in PRICES.items()},
         "facilities": [{"kind": "water", "exposed": "", "joint_count": 1}],
         "point_length": "", "cut_unit": DEFAULT_CUT,
@@ -86,7 +87,7 @@ def validate(data):
     require(isinstance(data.get("rates"), dict) and set(PRICES).issubset(data["rates"]), "단가표 전체를 입력하세요.")
     clean["rates"] = {k: int(number(data["rates"][k], label, 1, 10**10, 0)) for k,(label,_) in PRICES.items()}
     if clean["year"] != 2026 or any(clean["rates"][k] != default for k,(_,default) in PRICES.items()):
-        require(clean["rate_source"] != "2026년 제공 설계내역서", "변경 단가의 실제 출처를 입력하세요.")
+        require(clean["rate_source"] != DEFAULT_RATE_SOURCE, "변경 단가의 실제 출처를 입력하세요.")
     facilities = data.get("facilities")
     require(isinstance(facilities, list) and 1 <= len(facilities) <= len(FACILITIES)+1, "시설물은 1~9종 선택하세요.")
     kinds = set()
@@ -231,6 +232,24 @@ def table(header, rows):
     return {"header": header.split("|"), "rows": [[fmt(v) for v in row] for row in rows]}
 
 
+# Reference rows in the supplied 2026 workbook, independent of printed page order.
+REFERENCES = {
+    "point": ("9-1-5", "6~22", "기준점_산출근거", "4~56"),
+    "line": ("9-5-4 · 7. 가", "23~79", "DB_대가산출근거", "4~154"),
+    "7. 나": ("9-5-4 · 7. 나", "80~98", "DB_대가산출근거", "155~182"),
+    "7. 다": ("9-5-4 · 7. 다", "99~117", "DB_대가산출근거", "183~207"),
+    "5. 가": ("9-5-4 · 5. 가", "118~136", "DB_대가산출근거", "208~231"),
+}
+
+
+def cost_rows(rows):
+    result = table("", rows)["rows"]
+    for row in result:
+        if row[0]:
+            row[3:11] = ["-" if v in ("", "0") else v for v in row[3:11]]
+    return result
+
+
 class DesignPages:
     def __init__(self, prices, rates):
         self.names = {k: v[0] for k, v in prices.items()}
@@ -243,13 +262,17 @@ class DesignPages:
         self.equipment = []
 
     def process(self, label, unit, qty, components, totals, days, details, equipment,
-                basis, material, machine_days, machine_price, detect, raw_machine):
+                reference, material, machine_days, machine_price, detect, raw_machine):
         index = len(self.units) + 1
-        ref = f"제 {index}호"
+        ref = f"제{index}호표"
+        key, basis = reference
+        clause, unit_rows, sheet, source_rows = REFERENCES[key]
         self.summary.append([label, qty, unit, *[x for pair in zip(components, totals) for x in pair],
                              sum(components), sum(totals), ref])
         body = []
         for role, amount in zip(days, details):
+            if not days[role].v:
+                continue
             self.roles.setdefault(role, []).append(str(index))
             body.append([self.names[role], days[role], "인", "", "", self.rates[role], amount,
                          "", "", self.rates[role], amount, ""])
@@ -271,26 +294,68 @@ class DesignPages:
         body.extend([[""] * 12 for _ in range(15-len(body))])
         body.append(["합계", "", "", "", components[0], "", components[1], "", components[2],
                      "", sum(components), ""])
-        title = f"{ref}　{label}　·　1{unit}당"
+        title = f"{ref}　{label}　(1{unit}당)"
         self.units.append(dict(section="일위대가", title="일위대가표", subtitle=title,
-                               grid=table("", body)["rows"]))
-        self.bases.append(dict(section="basis", title="대가 산출근거", subtitle=title, blocks=basis))
+                               grid=cost_rows(body), source=f"원본 「일위대가」 {unit_rows}행"))
+        note = {"7. 다": "원본 설명과 계수가 달라 L199의 산식을 따릅니다.",
+                "5. 가": "원본 설명과 연산이 달라 F223~I223처럼 지형계수를 곱합니다."}.get(key, "")
+        self.bases.append(dict(section="basis", title="대가 산출근거", subtitle=title,
+                               reference=f"2026년 건설표준품셈 {clause}", blocks=basis,
+                               source=f"원본 「{sheet}」 {source_rows}행", note=note))
+
+    def labor_blocks(self, data):
+        groups = [
+            ("측량기술자", "한국공간정보산업협회 「2025년도 측량업체 임금실태조사 결과 공표」"),
+            ("정보처리기사", "한국엔지니어링협회 「2025년도 엔지니어링업체 임금실태조사 결과 공표」 · 원본 노임단가 D27 → J18"),
+            ("보통인부", "대한건설협회 「2026년 상반기 적용 건설업 임금실태조사 보고서」 · 직종번호 1002 · 원본 노임단가 D26"),
+        ]
+        categories = {"engineer": (1, "정보통신 부문 초급기술자"), "laborer": (2, "보통인부 · 측량 보조"),
+                      "cartographer": (0, "기능계 · 지도제작"), "tech": (0, "기능계 · 측량"),
+                      "assistant": (0, "기능계 · 측량")}
+        rows = [[] for _ in groups]
+        standard = data["year"] == 2026 and data["rate_source"] == DEFAULT_RATE_SOURCE
+        for key, ids in self.roles.items():
+            group, grade = categories.get(key, (0, "기술계 · 측량"))
+            rows[group].append((self.names[key], grade if standard else "입력 단가",
+                                self.rates[key], ", ".join(ids)))
+        blocks = []
+        for (name, source), items in zip(groups, rows):
+            if items:
+                block = table("직종|적용 기준|적용 노임단가 (원/인·일)|적용 일위대가 번호", items)
+                block["heading"] = name + " 적용 노임단가"
+                block["source"] = (source + " · 2026. 1. 1. 적용" if standard else
+                                   f'{data["year"]}년 · {data["rate_source"]}')
+                blocks.append(block)
+        return blocks
 
     def finish(self, costs, data):
         pages = []
         for start in range(0, len(self.summary), 12):
             grid = self.summary[start:start+12]
-            pages.append(dict(section="총괄내역서", title="총괄내역서", grid=table("", grid)["rows"]))
-        pages[-1]["costs"] = [[label, fmt(n)] for label, n in costs]
+            grid.extend([[""] * 12 for _ in range(10-len(grid))])
+            pages.append(dict(section="총괄내역서", title="총괄내역서", grid=cost_rows(grid)))
+        material, labor, expense, direct, overhead, fee, net, tax, gross, final = map(fmt, costs)
+        oh, tech = fmt(data["overhead"]), fmt(data["fee"])
+        pages[-1].update(
+            subtotal=cost_rows([["직접비 소계", "", "", "", material, "", labor, "", expense, "", direct, ""]])[0],
+            fees=[("제경비", oh, f"노무비 × {oh}%", overhead),
+                  ("기술료", tech, f"(노무비 + 제경비) × {tech}%", fee),
+                  ("공급가액", "", "직접비 소계 + 제경비 + 기술료", net),
+                  ("부가가치세", "10", "공급가액 × 10%", tax),
+                  ("총계", "", "공급가액 + 부가가치세 (원 미만 절사)", gross),
+                  ("최종 적용금액", "", f'총계에서 {data["cut_unit"]:,}원 미만 절사', final)],
+            source=f"원본 「총괄내역서」 4~24행　 /　 일위대가표 {len(pages)+1}~{len(pages)+len(self.units)}쪽")
+        for i, (unit, basis) in enumerate(zip(self.units, self.bases), 1):
+            unit["source"] += (f"　 /　 수량 근거 {len(pages)+len(self.units)+i}쪽"
+                               f"　 /　 노임단가 {len(pages)+2*len(self.units)+1}쪽")
+            basis["source"] += f"　 /　 적용 결과 {len(pages)+i}쪽"
         pages.extend(self.units)
         pages.extend(self.bases)
-        for section, title, use in (("labor", "적용 노임단가", self.roles),
-                                    ("material", "재료비 및 기계경비", self.materials)):
-            rows = [(self.names[key], self.rates[key], ", ".join(ids)) for key, ids in use.items()]
-            blocks = [table("직종|노임 (원/인)|적용 일위대가 번호" if section == "labor" else
-                            "품목|적용 가격 (원)|적용 일위대가 번호", rows)]
-            pages.append(dict(section=section, title=title,
-                              subtitle=f'{data["year"]}년 · {data["rate_source"]}', blocks=blocks))
+        pages.append(dict(section="labor", title="적용 노임단가", blocks=self.labor_blocks(data)))
+        rows = [(self.names[k], self.rates[k], ", ".join(ids)) for k, ids in self.materials.items()]
+        blocks = [table("품목|적용 가격 (원)|적용 일위대가 번호", rows)] if rows else []
+        pages.append(dict(section="material", title="재료비 및 기계경비", blocks=blocks,
+                          source=f'{data["year"]}년 · {data["rate_source"]}　 /　 원본 「재료비및기계비」 및 「DB_대가산출근거」'))
         for start in range(0, len(self.equipment), 10):
             if start:
                 blocks = []
@@ -418,8 +483,8 @@ def build(raw):
             point_days[k]=g.row(points,PRICES[k][0],inner,outer,inner+outer)[-1]
             point_rows.append([PRICES[k][0], f"{fmt(a)} × C → {fmt(inner)}",
                                f"{fmt(b)} × C → {fmt(outer)}", point_days[k]])
-        basis = [
-            "2026년 건설표준품셈 9-1-5 · 작업별 일수 × 하루 기준 인원",
+        basis = "point", [
+            "작업별 일수 × 하루 기준 인원",
             table("작업|구분|일수|고급기술자|중급기술자|초급기술자|초급기능사|보통인부",standard),
             "지형계수 K = "+factors_used[pt],
             f"작업량 P = 0.8 + 30 ÷ ({fmt(count)} + 10) → {fmt(work)} (하한 0.9, 상한 1.8)",
@@ -433,9 +498,9 @@ def build(raw):
             value = duration * share / 100
             days[role] = value if section == "5. 가" else rounding(value,2)
             rows.append((PRICES[role][0], fmt(duration)+" × "+str(share)+"%", days[role]))
-        return days, ["2026년 건설표준품셈 9-5-4 · "+section+" · 축척 1:1,000",
+        return days, (section, ["축척 1:1,000",
                       "지형계수 = "+terrain_text, "작업일수 = "+formula+" → "+fmt(duration),
-                      table("직종|작업일수 × 참여비율|수량 (인)",rows)]
+                      table("직종|작업일수 × 참여비율|수량 (인)",rows)])
     computer = rates["pc"]+rates["monitor"]+rates["software"]
     crew=("middle","junior","tech","assistant")
     for f, (lengths, length, joint) in zip(data["facilities"], facility_quantities):
@@ -463,7 +528,7 @@ def build(raw):
                 for k,ref in zip(crew,refs[1:]): by_role[k].append(ref)
             days={k:sum(v) for k,v in by_role.items()}
             days["senior"]=rounding(sum(days.values())/10,2)
-            basis = ["2026년 건설표준품셈 9-5-4 · 7. 가　지형계수 = "+factors_used[terrain_factor],
+            basis = "line", ["지형계수 = "+factors_used[terrain_factor],
                      length_text, f"위치측량 보정 = {fmt(adjusted)} × (1 − 0.03 × ({fmt(joint)} − 1)) → {fmt(joint_m)} m",
                      "하루 인원 → 투입 인원 = 하루 인원 × 연장 ÷ 일 작업량 (소수 셋째 자리부터 버림)",
                      table("작업|연장 (m)|m/일|중급기술자|초급기술자|중급기능사|초급기능사",job_rows),
@@ -519,7 +584,7 @@ def build(raw):
                   design={"schema":1,"inputs":json_value(data),"sheets":g.sheets,"total":int(final.v),
                           "formulas":[[sheet,cell,formula] for (sheet,cell),formula in g.formulas.items()],
                           "numeric_cells":[list(x) for x in sorted(g.numeric_cells)]})
-    summary_costs = [(row[0], D(row[1])) for row in g.sheets[summary] if len(row)==3]
+    summary_costs = [*totals, direct, overhead, fee, net, tax, gross, final]
     snapshot["design"]["pages"] = pages.finish(summary_costs, data)
     return snapshot,g
 

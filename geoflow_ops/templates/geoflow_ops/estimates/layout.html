@@ -28,7 +28,17 @@
 .estimate .design-sheet th,.design-sheet .cost-grid tbody tr:last-child{background:#eee;font-weight:700}
 .estimate .design-sheet .cost-grid td{text-align:right}
 .estimate .design-sheet .cost-grid td:first-child{text-align:left}
-.estimate .design-sheet[data-section="일위대가"] .cost-grid{table-layout:fixed}
+.estimate .design-sheet .cost-grid{table-layout:fixed}
+.design-sheet .sheet-caption strong{font-size:1.22em}
+.design-sheet .reference{font-weight:400;margin-top:.3em}
+.estimate .design-sheet .cost-grid :is(td:nth-child(2),td:nth-child(3),td:nth-child(12)){text-align:center}
+.estimate .design-sheet .cost-grid td.explain{text-align:left;padding-left:1.3em}
+.design-sheet .subtotal{font-weight:700;background:#eee;border-top:1.5px solid #222}
+.design-sheet .source{border-top:1px solid #aaa;padding-top:.6em;font-size:.94em}
+.estimate .design-sheet th.part{text-align:left;background:white;font-size:1.15em;padding-left:1em}
+.estimate .design-sheet[data-section="labor"] tbody td:nth-child(3){font-weight:700;text-align:right;padding-right:2em}
+.estimate .design-sheet[data-section="labor"] p{font-size:.96em;margin:0 0 1em}
+.estimate .design-sheet[data-section="material"] :is(td,th){height:3em}
 .estimate .design-sheet[data-section="일위대가"] td{height:2.85em;font-size:.9em}
 .design-sheet p{margin:.6em 0}
 .sheet-end{border-top:1px solid #666;padding-top:.6em;margin-top:1.4em;font-size:.9em}
@@ -42,8 +52,12 @@
   .estimate .design-sheet + .design-sheet{break-before:page}
   .estimate .design-sheet[data-section="일위대가"] td{height:7.6mm}
   .estimate .design-sheet .cost-grid td{font-size:8pt}
-  .estimate .design-sheet[data-section="총괄내역서"] :is(th,td){height:6mm;line-height:1.1;padding:.1em .25em}
-  .estimate .design-sheet[data-section="총괄내역서"] .sheet-end{margin-top:.7em}
+  .estimate .design-sheet[data-section="총괄내역서"] :is(th,td){height:7.65mm;font-size:9pt;line-height:1.1;padding:.1em .25em}
+  .estimate .design-sheet[data-section="총괄내역서"] .cost-grid td{font-size:9pt}
+  .estimate .design-sheet[data-section="총괄내역서"] th{height:7mm}
+  .estimate .design-sheet[data-section="labor"] :is(th,td){height:7.2mm}
+  .estimate .design-sheet[data-section="material"] :is(th,td){height:7mm}
+  .estimate .design-sheet .sheet-end{margin-top:.6em}
   {% else %}
   @page {size:A4;margin:14mm}
   {% endif %}
