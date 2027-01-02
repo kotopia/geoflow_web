@@ -1,0 +1,54 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'geoflow_ops/css/company-assets.css' %}">
+{{ asset_rows|json_script:'asset-data' }}
+{{ writable_units|json_script:'asset-writable' }}
+<section id="inventory">
+  <div class="asset-stats mb-3"></div>
+  <div class="card">
+    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+      <h2 class="card-title mb-0">장비·차량대장</h2>
+      {% if writable_units %}<button class="btn btn-primary" id="asset-add">＋ 장비·차량 등록</button>{% endif %}
+    </div>
+    <div class="asset-tools px-4 pb-3">
+      <div class="btn-group" id="asset-tabs"></div>
+      <select class="form-select" id="asset-unit" aria-label="소속"><option value="">전체 소속</option>
+        {% for key,value in asset_units.items %}<option value="{{ key }}">{{ value }}</option>{% endfor %}
+      </select>
+      <select class="form-select" id="asset-state" aria-label="상태"><option value="">전체 상태</option>
+        {% for key,value in asset_states %}<option value="{{ key }}">{{ value }}</option>{% endfor %}
+      </select>
+      <input type="search" class="form-control" placeholder="명칭, 모델, 번호, 담당자 검색" aria-label="대장 검색" id="asset-query">
+      <button class="btn btn-light" id="asset-reset">초기화</button>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>구분</th><th>장비명 / 차량명</th><th>제조번호 / 차량번호</th><th>소속</th><th>관리 담당자</th><th>사용 상태</th><th id="asset-date">가장 가까운 만료일</th></tr></thead>
+        <tbody id="asset-list"></tbody>
+      </table>
+    </div>
+    <div class="card-footer small text-muted d-flex justify-content-between flex-wrap">
+      <strong id="asset-count"></strong><span>{{ today|date:'Y.m.d' }} 기준 · 행을 선택하면 상세 정보를 확인할 수 있습니다.</span>
+    </div>
+  </div>
+  <dialog aria-labelledby="asset-title" id="asset-dialog">
+    <form id="asset-form" action="{% url 'tenant:myinfo_orgunit_update' obj.id %}?section=assets" method="post" data-purpose="{{ asset_purpose }}">
+      {% csrf_token %}{{ asset_form.record }}{{ asset_form.version }}
+      <div class="d-flex justify-content-between mb-3"><h2 id="asset-title" class="h3"></h2><button type="button" class="btn-close" aria-label="닫기"></button></div>
+      <fieldset>
+        <div id="asset-type" class="btn-group mb-3"></div><div hidden>{{ asset_form.kind }}</div>
+        <div class="asset-fields">
+        {% for field in asset_form.visible_fields %}{% if field.name != 'kind' %}
+          {% if field.name == 'status' %}<h3 class="h5 border-top pt-3" id="asset-check"></h3>{% endif %}
+          <div><label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}</div>
+        {% endif %}{% endfor %}
+        </div>
+        <h3 class="h5 border-top pt-3 mt-4">증빙서류</h3>
+        <input type="file" multiple class="form-control" aria-label="증빙서류 추가" id="asset-files">
+      </fieldset>
+      <div id="asset-links"></div>
+      <p role="alert" class="text-danger mt-2"></p>
+      <div class="text-end"><button type="button" class="btn btn-light" id="asset-cancel">취소</button> <button type="submit" class="btn btn-primary">저장</button></div>
+    </form>
+  </dialog>
+</section>
+<script defer src="{% static 'geoflow_ops/js/company-assets.js' %}"></script>

@@ -268,6 +268,36 @@ class CompanyDatabaseTests(TestCase):
                 self.assertTrue(MyOrgUnit.objects.using('company_test').filter(pk=self.company.pk).exists())
             transaction.set_rollback(True, using='company_test')
 
+    def test_0088_rollout_is_exact_and_idempotent_on_real_database(self):
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from django.db.migrations.executor import MigrationExecutor
+        from django.db.migrations.recorder import MigrationRecorder
+        from control.management.commands import activate_company_assets as rollout
+        connection = self.connection
+        with transaction.atomic(using="company_test"), TemporaryDirectory() as directory:
+            recorder = MigrationRecorder(connection)
+            executor = MigrationExecutor(connection)
+            for key in executor.loader.graph.forwards_plan(rollout.DEPENDENCY):
+                recorder.record_applied(*key)
+            before = set(recorder.applied_migrations())
+            backup = Path(directory) / 'synthetic.dump'
+            backup.write_bytes(b'synthetic archive; backup subprocess separately guarded')
+            with patch.object(rollout, 'tenant_connection', return_value=connection), \
+                 patch.object(rollout, 'backup_central', return_value=backup) as dump:
+                command = rollout.Command(stdout=StringIO())
+                command.handle(apply=False, verify=False, backup_dir=None)
+                self.assertEqual(set(recorder.applied_migrations()), before)
+                command.handle(apply=True, verify=False, backup_dir=directory)
+                self.assertEqual(set(recorder.applied_migrations()) - before, {rollout.TARGET})
+                command.handle(apply=True, verify=False, backup_dir=None)
+                command.handle(apply=False, verify=True, backup_dir=None)
+                dump.assert_called_once()
+                self.assertTrue(MyOrgUnit.objects.using('company_test').filter(pk=self.company.pk).exists())
+            self.check_asset_inventory()
+            transaction.set_rollback(True, using='company_test')
+
     def test_sync_is_idempotent_and_evidence_links_persist(self):
         row=CompanyRegistration.objects.using('company_test').create(company=self.company,kind='registration',name='측량업',occurred_on=date(2025,1,1))
         service.sync_source_event('company_test',row,'registration','ci')
@@ -366,3 +396,44 @@ class CompanyDatabaseTests(TestCase):
         with patch.object(views_company,'company_documents',return_value=[]),patch('geoflow_ops.services.employee_access.employee_access_policy',return_value=SimpleNamespace(can_manage_settings=False)):
             with self.assertRaises(Http404):
                 views_company.workspace(request(url=f'/companies/?section=performance&kind=headcount&record={row.pk}'),'company_test',self.company,{'finance':False})
+
+    @patch('geoflow_ops.services.company_assets.authorize_scope_read', return_value=True)
+    @patch('geoflow_ops.services.company_assets.authorize_scope_write', return_value=True)
+    def check_asset_inventory(self, write, read):
+        from .services.company_assets import inventory, save_asset
+        alias = 'company_test'
+        branch = MyOrgUnit.objects.using(alias).create(name='지점')
+        CompanyProfile.objects.using(alias).create(company=branch, parent=self.company, node_kind='branch')
+        data = dict(unit=str(branch.pk), name='측량기', number='S1', kind='equipment',
+                    ownership='owned', grade='1급', specification='3 mm', status='active',
+                    inspected_on='2026-12-31', expires_on='2027-01-31')
+        def save(**changes):
+            return save_asset(request('post', {**data, **changes}), alias, self.company)
+        def rows(company):
+            return inventory(request(), alias, company, date(2027, 1, 1), True)['asset_rows']
+        self.assertEqual(save(expires_on='2026-01-01').status_code, 400)
+        self.assertEqual(save(evidence=str(uuid4())).status_code, 400)
+        with self.assertRaises(PermissionDenied):
+            save(unit=str(self.other.pk))
+        write.return_value = False
+        with self.assertRaises(PermissionDenied):
+            save()
+        write.return_value = True
+        self.assertEqual(save().status_code, 200)
+        self.assertEqual(save().status_code, 409)
+        self.assertFalse(rows(self.other))
+        row, = rows(branch)
+        self.assertTrue(row['due'])
+        self.assertEqual(row['grade'], '1급')
+        self.assertEqual(row['specification'], '3 mm')
+        edit = dict(record=row['record'], version=row['version'])
+        self.assertEqual(save(**edit, manager='담당자').status_code, 200)
+        self.assertEqual(save(**edit).status_code, 409)
+        self.assertEqual(save(kind='vehicle', model='2025', insured_until='2027-01-01').status_code, 200)
+        assets = rows(self.company)
+        self.assertEqual(sum(a['due'] for a in assets), 2)
+        vehicle = next(a for a in assets if a['kind'] == 'vehicle')
+        self.assertFalse(vehicle['grade'])
+        self.assertEqual([d['days'] for d in vehicle['dates']], [0, 30])
+        read.return_value = False
+        self.assertFalse(rows(self.company))

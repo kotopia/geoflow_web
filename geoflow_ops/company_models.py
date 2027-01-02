@@ -95,3 +95,28 @@ class CompanyEvidence(CompanyFact):
     class Meta(CompanyFact.Meta):
         db_table = '"ops"."company_evidence"'
         constraints = [models.UniqueConstraint(fields=['record_kind','record_id','attachment'], name='company_evidence_unique')]
+
+
+class CompanyAsset(CompanyFact):
+    KINDS = [('equipment', '장비'), ('vehicle', '차량')]
+    STATES = [('active', '사용 중'), ('inspection', '점검 중'), ('stored', '보관 중')]
+    OWNERSHIP = [('owned', '자체 보유'), ('lease', '리스'), ('rent', '렌트'), ('hire', '임차')]
+    kind = models.CharField('구분', max_length=12, choices=KINDS)
+    name = models.CharField('장비명', max_length=150)
+    number = models.CharField('제조번호', max_length=100)
+    model = models.CharField('모델명', max_length=120, blank=True)
+    ownership = models.CharField('보유 형태', max_length=10, choices=OWNERSHIP, default='owned')
+    specification = models.CharField('규격', max_length=200, blank=True)
+    grade = models.CharField('등급', max_length=80, blank=True)
+    manager = models.CharField('관리 담당자', max_length=80, blank=True)
+    acquired_on = models.DateField('취득일', blank=True, null=True)
+    cost = models.DecimalField('취득금액(원)', max_digits=18, decimal_places=0, blank=True,
+                               null=True, validators=[MinValueValidator(0)])
+    status = models.CharField('사용 상태', max_length=12, choices=STATES, default='active')
+    inspected_on = models.DateField('검정일', blank=True, null=True)
+    expires_on = models.DateField('검정 만료일', blank=True, null=True)
+    insured_until = models.DateField('보험 만료일', blank=True, null=True)
+
+    class Meta(CompanyFact.Meta):
+        db_table = '"ops"."company_asset"'
+        constraints = [models.UniqueConstraint(fields=['company', 'kind', 'number'], name='company_asset_number')]

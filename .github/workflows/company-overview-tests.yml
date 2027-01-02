@@ -48,6 +48,7 @@ jobs:
         run: |
           node --check geoflow_ops/static/geoflow_ops/js/company-overview.js
           node --check geoflow_ops/static/geoflow_ops/js/company-edit.js
+          node --check geoflow_ops/static/geoflow_ops/js/company-assets.js
       - name: Render synthetic dashboard and editor
         run: python scripts/ci/render_company_overview.py
       - name: Install pinned browser test dependency

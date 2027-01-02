@@ -98,9 +98,13 @@ def overview(request, pk):
 
 def workspace(request, alias, obj, context):
     section = request.GET.get('section','overview')
-    if section not in {'overview','basic','documents','performance','organization','references'}:
+    if section not in {'overview','basic','documents','performance','organization','assets','references'}:
         raise Http404
     context['section'] = section
+    if section == 'assets':
+        from .services.company_assets import inventory
+        context.update(inventory(request, alias, obj, context['today'], context['can_edit']))
+        return render(request, 'geoflow_ops/myinfo/company_overview.html', context)
     docs = company_documents(alias,obj.pk,finance=context['finance'])
     context.update(documents=docs,current_documents=[d for d in docs if not d['previous']],
                    due_count=sum(d['due'] for d in docs),document_count=sum(d['active'] for d in docs))
@@ -179,6 +183,10 @@ def _forms_context(alias, obj, kind, form, record, request):
 def edit(request, pk):
     alias, obj = access(request,pk,write=True)
     kind = request.GET.get('section','basic')
+    if kind == 'assets':
+        from .services.company_assets import save_asset
+        access(request, pk)
+        return save_asset(request, alias, obj)
     if kind not in {*RECORDS,'basic','organization','documents','event'}:
         raise Http404
     if kind in {'revenue','credit'} and not can_edit_finance(request):
