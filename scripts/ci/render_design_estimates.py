@@ -45,6 +45,7 @@ raw["facilities"] = [
 ctx = dict(
     heading="설계내역서", kind="design", design_inputs=raw, facilities=design.FACILITIES,
     point_terrain=design.PT, db_terrain=design.DB, rates=design.PRICES,
+    cut_units=design.CUTS, default_cut=design.DEFAULT_CUT,
     rate_sets=[], request={"session": {}, "user": {"is_authenticated": False}},
     clients=[], companies=[],
 )
@@ -54,6 +55,9 @@ with patch("django.urls.reverse", return_value="/fixture/"):
     html = engine.get_template("geoflow_ops/estimates/design.html").render(Context(ctx))
 (out / "index.html").write_text(html, encoding="utf-8")
 snapshot, _ = design.build(raw)
-(out / "result.json").write_text(json.dumps({k:snapshot["design"][k] for k in ("sheets","total")}, ensure_ascii=False), encoding="utf-8")
+report = snapshot["design"]
+preview = engine.get_template("geoflow_ops/estimates/design_pages.html").render(Context({"report": report}))
+result = {"sheets": report["sheets"], "total": report["total"], "html": preview}
+(out / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
 (out / "design-estimate.xlsx").write_bytes(design.workbook(snapshot))
 print("Rendered GIS design fixture")

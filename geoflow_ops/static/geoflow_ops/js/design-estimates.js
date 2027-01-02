@@ -85,9 +85,9 @@
   }
   function terrain(target, labels, values) {
     const summary=$(target.id.replace('terrain','summary'));
-    const strip=el('div',null,'strip'), rows=el('div');
+    const strip=el('div',null,'strip');
     const landscape=panorama(target.id==='point-terrain',labels.length);
-    target.replaceChildren(strip,rows);
+    target.replaceChildren(strip);
     const valid=v=>v!=='' && Number(v)>=0 && Number(v)<=100 && /^\d+(\.\d{0,2})?$/.test(String(v));
     function update(){
       const total=values.reduce((sum,v)=>sum+Math.round(Number(v)*100),0);
@@ -111,9 +111,9 @@
         };
       }
       amount.onblur=()=>{if(valid(amount.value))amount.value=Number(amount.value).toFixed(2);};
-      row.append(el('span',label),slider,amount,el('span','%'));
+      row.append(slider,amount,el('span','%'));
       const b=button(label,'picture',()=>{
-        const enable=row.hidden;
+        const enable=b.getAttribute('aria-pressed')!=='true';
         values[i]=enable && values.every(v=>Number(v)===0)?100:0;
         show(enable);invalidate();
       });
@@ -122,13 +122,14 @@
       b.style.backgroundPositionX=(i*100/(labels.length-1))+'%';
       b.setAttribute('aria-label',label);
       function show(on){
-        row.hidden=!on; amount.disabled=slider.disabled=!on;
+        amount.disabled=slider.disabled=!on;
         b.setAttribute('aria-pressed',String(on));
         b.textContent=(on?'✓ ':'')+label;
         amount.value=valid(values[i])?Number(values[i]).toFixed(2):values[i];
         slider.value=values[i]; update();
       }
-      strip.append(b);rows.append(row);show(Number(values[i])!==0);
+      const cell=el('div',null,'terrain-cell');
+      cell.append(b,row);strip.append(cell);show(Number(values[i])!==0);
     });
   }
   const jobs={exposed:'실시간측량',detect:'조사/탐사',survey:'조사'};
@@ -140,10 +141,15 @@
     for(const key of Object.keys(jobs))if(!Number(f[key]))delete f[key];
   }
   for(const key of ['review_length','review_buried','review_road'])delete d[key];
+  if(form.dataset.new==='1') {
+    d.point_mode='auto';
+    d.point_source='water';
+  }
+  d.cut_unit??=$('cut-unit').value;
   const oldLength=Number(d.point_length)>0 && (!d.point_mode||d.point_mode==='legacy');
   if(!d.point_mode||d.point_mode==='legacy')d.point_mode=oldLength?'legacy':'none';
   if(!d.point_terrain.some(Number))d.point_terrain[1]=100;
-  const modes={auto:'연장 자동 산출',manual:'수량 직접 입력',none:'설치 안 함'};
+  const modes={auto:'시설물 연장',manual:'수량 직접 입력',none:'설치 안 함'};
   if(oldLength)modes.legacy='기존 연장';
   for(const [key,title] of Object.entries(modes)){
     const b=button(title,'btn',()=>{d.point_mode=key;invalidate();});
@@ -162,22 +168,24 @@
     for(const [id,visible] of Object.entries({'source-label':auto,'spacing-label':auto||mode==='legacy',
         'legacy-label':mode==='legacy','count-label':manual,'point-land':!off})){
       $(id).hidden=!visible;
-      $(id).querySelectorAll('input,select').forEach(e=>e.disabled=!visible || !!e.closest('.share[hidden]'));
+      $(id).querySelectorAll('input,select').forEach(e=>e.disabled=!visible || !!e.closest('.terrain-cell')?.querySelector('[aria-pressed=false]'));
     }
     const select=$('point-source');select.replaceChildren();
     for(const f of d.facilities){
       const text=lengthOf(f)+' km';
-      totals.get(f).textContent='총 '+text;
+      totals.get(f).textContent='소계 '+text;
       select.append(new Option(titleOf(f)+' · '+text,f.kind));
     }
     if(!d.facilities.some(f=>f.kind===d.point_source))delete d.point_source;
     const source=d.facilities.find(f=>f.kind===d.point_source)||
       d.facilities.find(f=>f.kind==='road')||d.facilities[0];
     if(source)select.value=source.kind;
+    const meters=d.facilities.reduce((sum,f)=>sum+Math.round(lengthOf(f)*1000),0);
+    $('scope-length').textContent='총 연장 '+(meters/1000).toLocaleString('ko-KR')+' km';
     const km=auto && source?lengthOf(source):Number(d.point_length);
     const count=manual?Number(d.point_count):km>0 && Number(d.spacing)>0?
       Math.max(2,Math.round(Math.round(km*1000)*1000/Math.round(d.spacing*1000))):0;
-    $('point-status').textContent=off?'':count?count+'점':manual?'수량 입력':'GIS 연장 입력';
+    $('point-status').textContent=off?'':count?count.toLocaleString('ko-KR')+'점':manual?'수량 입력':'GIS 연장 입력';
     $('scope-note').textContent=d.year+'년 단가'+(off?'':' · 기준점 '+(count||0)+'점')+
       ' · 공동구축 '+(d.facilities.some(f=>Number(f.joint_count)>1)?'보정 적용':'미적용');
   }
@@ -318,15 +326,12 @@
     });
   }
   renderRates();
-  function table(name,rows){
-    const section=el('section',null,'document mb-4');
-    section.append(el('h2',name,'h5'));
-    const wrap=el('div',null,'table-responsive'), t=el('table',null,'table table-sm table-bordered');
-    rows.forEach((row,i)=>{
-      const tr=t.insertRow();if(i===0)tr.className='table-light';
-      row.forEach(value=>{const c=tr.insertCell();c.textContent=value;});
-    });
-    wrap.append(t);section.append(wrap);return section;
+  function pages(html, filter) {
+    const template=document.createElement('template');
+    // Same-origin, server-rendered Django template with autoescaped user fields.
+    template.innerHTML=html;
+    return Array.from(template.content.children).filter(page=>
+      filter==='preview' || page.dataset.section===filter);
   }
   function render(){
     form.querySelectorAll('[data-pane]').forEach(e=>e.hidden=e.dataset.pane!==tab);
@@ -334,11 +339,9 @@
     scope();
     const target=$('design-result-body');
     target.replaceChildren();
-    $('design-result').hidden=tab==='input'||tab==='labor'||tab==='material';
+    $('design-result').hidden=tab==='input';
     if(!result){target.append(el('p','산식 확인을 눌러 계산 결과를 확인하세요.'));return;}
-    const names=tab==='basis'?['기준점_산출근거','DB_대가산출근거']:
-      tab==='preview'?Object.keys(result.sheets):[tab];
-    for(const n of names)if(result.sheets[n])target.append(table(n,result.sheets[n]));
+    target.append(...pages(result.html,tab));
     $('design-total').textContent=money(result.total);
     $('design-costs').replaceChildren(...result.sheets['총괄내역서'].filter(r=>r.length===3).map(r=>{
       const line=el('div',null,'d-flex justify-content-between small mb-2');
@@ -378,7 +381,7 @@
     try{
       const data=await send('preview_gis');
       if(!data)return;
-      $('design-print').replaceChildren(...Object.entries(data.sheets).map(([name,rows])=>table(name,rows)));
+      $('design-print').replaceChildren(...pages(data.html,'preview'));
       window.print();
     }catch(e){$('design-error').textContent=e.message;}
   };

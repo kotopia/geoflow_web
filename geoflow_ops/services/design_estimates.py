@@ -11,6 +11,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+CUTS = {1000: "천 원", 10000: "만 원", 100000: "십만 원", 1000000: "백만 원"}
+DEFAULT_CUT = 100000
 FACILITIES = {
     "water": ("상수도", "1.1"), "sewer": ("하수도", ".73"),
     "gas": ("가스", "1.03"), "power": ("전기", ".85"),
@@ -67,7 +69,7 @@ def default_inputs():
         "year": 2026, "rate_source": "2026년 제공 설계내역서",
         "rates": {k: v for k, (_, v) in PRICES.items()},
         "facilities": [{"kind": "water", "exposed": "", "joint_count": 1}],
-        "point_length": "",
+        "point_length": "", "cut_unit": DEFAULT_CUT,
         "area": "1", "spacing": "500", "point_terrain": [0,100,0,0,0],
         "map_terrain": [0,100,0,0,0,0], "overhead": "110", "fee": "20",
     }
@@ -77,6 +79,9 @@ def validate(data):
     require(isinstance(data, dict), "설계 입력을 확인하세요.")
     clean = {k: string(data.get(k), label) for k, label in
              (("project","사업명"),("service","용역명"),("recipient","수신처"),("rate_source","단가 출처"))}
+    cut = int(number(data.get("cut_unit", DEFAULT_CUT), "절사 단위", 1000, 1000000, 0))
+    require(cut in CUTS, "절사 단위를 선택하세요.")
+    clean["cut_unit"] = cut
     clean["year"] = int(number(data.get("year"), "단가 연도", 2000, 2100, 0))
     require(isinstance(data.get("rates"), dict) and set(PRICES).issubset(data["rates"]), "단가표 전체를 입력하세요.")
     clean["rates"] = {k: int(number(data["rates"][k], label, 1, 10**10, 0)) for k,(label,_) in PRICES.items()}
@@ -214,6 +219,88 @@ def facility_info(f):
     return FACILITIES[f["kind"]]
 
 
+def fmt(value):
+    if isinstance(value, N):
+        value = value.v
+    if isinstance(value, (D, int)):
+        return format(value, ',.6f').rstrip('0').rstrip('.')
+    return str(value)
+
+
+def table(header, rows):
+    return {"header": header.split("|"), "rows": [[fmt(v) for v in row] for row in rows]}
+
+
+class DesignPages:
+    def __init__(self, prices, rates):
+        self.names = {k: v[0] for k, v in prices.items()}
+        self.rates = rates
+        self.summary = []
+        self.units = []
+        self.bases = []
+        self.roles = {}
+        self.materials = {}
+        self.equipment = []
+
+    def process(self, label, unit, qty, components, totals, days, details, equipment,
+                basis, material, machine_days, machine_price, detect, raw_machine):
+        index = len(self.units) + 1
+        ref = f"제 {index}호"
+        self.summary.append([label, qty, unit, *[x for pair in zip(components, totals) for x in pair],
+                             sum(components), sum(totals), ref])
+        body = []
+        for role, amount in zip(days, details):
+            self.roles.setdefault(role, []).append(str(index))
+            body.append([self.names[role], days[role], "인", "", "", self.rates[role], amount,
+                         "", "", self.rates[role], amount, ""])
+        if material:
+            self.materials.setdefault("pin", []).append(str(index))
+            body.append([self.names["pin"], 1, "개", material, material, "", "", "", "",
+                         material, material, ""])
+        if equipment:
+            keys = ("detector",) if detect else ("pc", "monitor", "software")
+            for key in keys:
+                self.materials.setdefault(key, []).append(str(index))
+            for name, rate, amount in equipment:
+                body.append([name, machine_days, "일", "", "", "", "", rate, amount, rate, amount, ""])
+            self.equipment.append([ref, "탐지기" if detect else "PC 및 S/W", machine_price,
+                                   machine_days, equipment[0][1], equipment[1][1], components[2]])
+            basis.append("장비 구입가 "+fmt(machine_price)+"원 × 90% ÷ (5년 × 278일) = 일 상각비 "+
+                         fmt(equipment[0][1])+"원  /  구입가 × 10% ÷ 365일 = 일 유지관리비 "+
+                         fmt(equipment[1][1])+"원"+(" (일 단가 절사 전)" if raw_machine else " (원 미만 절사)"))
+        body.extend([[""] * 12 for _ in range(15-len(body))])
+        body.append(["합계", "", "", "", components[0], "", components[1], "", components[2],
+                     "", sum(components), ""])
+        title = f"{ref}　{label}　·　1{unit}당"
+        self.units.append(dict(section="일위대가", title="일위대가표", subtitle=title,
+                               grid=table("", body)["rows"]))
+        self.bases.append(dict(section="basis", title="대가 산출근거", subtitle=title, blocks=basis))
+
+    def finish(self, costs, data):
+        pages = []
+        for start in range(0, len(self.summary), 12):
+            grid = self.summary[start:start+12]
+            pages.append(dict(section="총괄내역서", title="총괄내역서", grid=table("", grid)["rows"]))
+        pages[-1]["costs"] = [[label, fmt(n)] for label, n in costs]
+        pages.extend(self.units)
+        pages.extend(self.bases)
+        for section, title, use in (("labor", "적용 노임단가", self.roles),
+                                    ("material", "재료비 및 기계경비", self.materials)):
+            rows = [(self.names[key], self.rates[key], ", ".join(ids)) for key, ids in use.items()]
+            blocks = [table("직종|노임 (원/인)|적용 일위대가 번호" if section == "labor" else
+                            "품목|적용 가격 (원)|적용 일위대가 번호", rows)]
+            pages.append(dict(section=section, title=title,
+                              subtitle=f'{data["year"]}년 · {data["rate_source"]}', blocks=blocks))
+        for start in range(0, len(self.equipment), 10):
+            if start:
+                blocks = []
+                pages.append(dict(section="material", title="기계경비 계속", blocks=blocks))
+            blocks.append("기계경비 = 사용 일수 × 일 상각비 + 사용 일수 × 일 유지관리비")
+            blocks.append(table("공정|장비|구입가|일수|일 상각비|일 유지관리비|경비 합계",
+                                self.equipment[start:start+10]))
+        return pages
+
+
 def build(raw):
     data = validate(raw)
     g = Graph()
@@ -259,8 +346,15 @@ def build(raw):
         g.row(inputs, name, "비율 (%)")
         return [g.entry(inputs,label,value,"%") for label,value in zip(labels,values)]
 
+    pages = DesignPages(PRICES, rates)
+    factors_used = {}
+
     def weight(sheet, name, refs, factors, places):
-        return g.entry(sheet,name,rounding(sum(n*D(f)/100 for n,f in zip(refs,factors)),places))
+        factor = g.entry(sheet,name,rounding(sum(n*D(f)/100 for n,f in zip(refs,factors)),places))
+        labels = PT if sheet == points else DB
+        terms = [f"{label} {fmt(n)}% × {fmt(D(f))}" for label,n,f in zip(labels,refs,factors) if n.v]
+        factors_used[factor] = " + ".join(terms) + " → " + fmt(factor)
+        return factor
 
     gis_refs = terrain_cells("GIS 구축", data["map_terrain"], DB)
     map_factor = weight(db,"공통 도면 지형계수",gis_refs,(".71",".71",".78","1","1.06","1.16"),3)
@@ -279,24 +373,29 @@ def build(raw):
     g.row(summary,"공정","단위","수량","재료 단가","노무 단가","경비 단가","재료비","노무비","경비","합계")
     rows = []
     costs = []
-    def add(label,u,qty,days,mat=0,machine_days=None,machine_price=None,raw_machine=False,detect=False):
+    def add(label,u,qty,days,basis,mat=0,machine_days=None,machine_price=None,raw_machine=False,detect=False):
         amounts = []
         for role,duration in days.items():
             refs = g.row(unit,label,PRICES[role][0],duration,rates[role],rounding(duration*rates[role]))
             amounts.append(refs[-1])
         machine = []
+        equipment = []
         if machine_days is not None:
             for name,rate in (("상각비",machine_price*9/13900),("유지관리비",machine_price/3650)):
                 if not raw_machine: rate = rounding(rate)
                 amount = machine_days*rate
                 if not detect: amount = rounding(amount)
                 machine.append(g.row(unit,label,name,machine_days,rate,amount)[-1])
+                equipment.append((name,rate,machine[-1]))
         if isinstance(mat,N):
             mat=g.row(unit,label,"재료비",1,mat,mat)[-1]
         components = [numeric(mat),numeric(sum(amounts)),numeric(sum(machine))]
         totals = [rounding(n*qty) for n in components]
         ref = g.row(summary,label,u,qty,*components,*totals,sum(totals))
         costs.append(ref[6:9])
+        if qty.v:
+            pages.process(label, u, qty, components, totals, days, amounts, equipment, basis,
+                          mat, machine_days, machine_price, detect, raw_machine)
         rows.append({"item":label,"unit":u,"qty":format(qty.v,"f"),"price":int(sum(n.v for n in components)),
                      "amount":int(sum(n.v for n in totals))})
 
@@ -305,10 +404,38 @@ def build(raw):
             g.row(cover, "기준점 측량", "미산정")
             g.row(points, "기준점 측량", "미산정")
         point_days={}
-        for k,a,b in zip(("senior","middle","junior","assistant","laborer"),(10,12,14,0,0),("21.5",23,23,40,6)):
-            inner=rounding(pt*work*a/150,2); outer=rounding(pt*work*D(str(b))/150,2)
+        # Standard daily crew, in the same order as point_roles.
+        point_roles = ("senior", "middle", "junior", "assistant", "laborer")
+        standard = [
+            ("계획준비","내업",2,1,2,2,0,0), ("답사선점","외업",3,D("0.5"),1,1,0,2),
+            ("관측","외업",20,1,1,1,2,0), ("계산","내업",5,1,1,2,0,0),
+            ("정리점검","내업",3,1,1,0,0,0),
+        ]
+        point_rows = []
+        for i,k in enumerate(point_roles,3):
+            a,b = [sum(r[2]*r[i] for r in standard if r[1]==kind) for kind in ("내업","외업")]
+            inner=rounding(pt*work*a/150,2); outer=rounding(pt*work*b/150,2)
             point_days[k]=g.row(points,PRICES[k][0],inner,outer,inner+outer)[-1]
-        add("4급 기준점 설치·측량","점",count,point_days,mat=rates["pin"])
+            point_rows.append([PRICES[k][0], f"{fmt(a)} × C → {fmt(inner)}",
+                               f"{fmt(b)} × C → {fmt(outer)}", point_days[k]])
+        basis = [
+            "2026년 건설표준품셈 9-1-5 · 작업별 일수 × 하루 기준 인원",
+            table("작업|구분|일수|고급기술자|중급기술자|초급기술자|초급기능사|보통인부",standard),
+            "지형계수 K = "+factors_used[pt],
+            f"작업량 P = 0.8 + 30 ÷ ({fmt(count)} + 10) → {fmt(work)} (하한 0.9, 상한 1.8)",
+            f"C = {fmt(pt)} × {fmt(work)} ÷ 150　·　내업과 외업을 각각 소수 둘째 자리까지 남긴 뒤 합산",
+            table("직종|내업|외업|합계 (인)",point_rows)]
+        add("4급 기준점 설치·측량","점",count,point_days,basis,mat=rates["pin"])
+    def editing(section, terrain_text, formula, duration, shares):
+        days = {}
+        rows = []
+        for role, share in shares.items():
+            value = duration * share / 100
+            days[role] = value if section == "5. 가" else rounding(value,2)
+            rows.append((PRICES[role][0], fmt(duration)+" × "+str(share)+"%", days[role]))
+        return days, ["2026년 건설표준품셈 9-5-4 · "+section+" · 축척 1:1,000",
+                      "지형계수 = "+terrain_text, "작업일수 = "+formula+" → "+fmt(duration),
+                      table("직종|작업일수 × 참여비율|수량 (인)",rows)]
     computer = rates["pc"]+rates["monitor"]+rates["software"]
     crew=("middle","junior","tech","assistant")
     for f, (lengths, length, joint) in zip(data["facilities"], facility_quantities):
@@ -317,6 +444,7 @@ def build(raw):
         coefficient=g.entry(db,label+" 시설물 계수",D(coef))
         adjusted=g.entry(db,label+" 1km 보정 연장",terrain_factor*coefficient*1000,"m")
         joint_m=g.entry(db,label+" 공동구축 위치측량 보정 연장",rounding(adjusted*(1-D(".03")*(joint-1))),"m")
+        length_text = f"1,000 m × {fmt(terrain_factor)} × 시설물계수 {fmt(coefficient)} = {fmt(adjusted)} m"
         for kind,title in LINES.items():
             if kind not in lengths:
                 continue
@@ -328,23 +456,35 @@ def build(raw):
             if kind=="detect": jobs.append(("매설 위치측량",458,(1,2,1,3),joint_m))
             if kind=="exposed": jobs.append(("노출 위치측량",86,(1,1,0,0),joint_m))
             by_role={k:[] for k in crew}
+            job_rows = []
             for job,speed,team,m in jobs:
                 refs=g.row(db,label+" "+title+" / "+job,*[rounding(m*n/speed,2) for n in team])
+                job_rows.append([job, m, speed, *[f"{n} → {fmt(v)}" for n,v in zip(team,refs[1:])]])
                 for k,ref in zip(crew,refs[1:]): by_role[k].append(ref)
             days={k:sum(v) for k,v in by_role.items()}
             days["senior"]=rounding(sum(days.values())/10,2)
-            add(label+" "+("선형 조사" if f["kind"]=="road" and kind=="survey" else title),"km",lengths[kind],days,
+            basis = ["2026년 건설표준품셈 9-5-4 · 7. 가　지형계수 = "+factors_used[terrain_factor],
+                     length_text, f"위치측량 보정 = {fmt(adjusted)} × (1 − 0.03 × ({fmt(joint)} − 1)) → {fmt(joint_m)} m",
+                     "하루 인원 → 투입 인원 = 하루 인원 × 연장 ÷ 일 작업량 (소수 셋째 자리부터 버림)",
+                     table("작업|연장 (m)|m/일|중급기술자|초급기술자|중급기능사|초급기능사",job_rows),
+                     "작업계획 고급기술자 = ("+" + ".join(fmt(days[k]) for k in crew)+") ÷ 10 → "+fmt(days["senior"])+"인",
+                     table("직종|작업별 합산 수량 (인)",[(PRICES[k][0],v) for k,v in days.items()])]
+            add(label+" "+("선형 조사" if f["kind"]=="road" and kind=="survey" else title),"km",lengths[kind],days,basis,
                 machine_days=rounding(adjusted/458,2) if kind=="detect" else None,
                 machine_price=rates["detector"],detect=kind=="detect")
         edit=adjusted/800
-        add(label+" 정위치편집","km",length,{"senior":rounding(edit/10,2),"engineer":rounding(edit/10,2),
-            "cartographer":rounding(edit,2)},machine_days=rounding(edit,2),machine_price=computer)
+        days,basis = editing("7. 나", factors_used[terrain_factor], "("+length_text+") ÷ (100 × 8)",
+                              edit, {"senior":10,"engineer":10,"cartographer":100})
+        add(label+" 정위치편집","km",length,days,basis,machine_days=rounding(edit,2),machine_price=computer)
         structure=rounding(adjusted/1120,2)
-        add(label+" 구조화편집","km",length,{"senior":rounding(structure/10,2),"engineer":rounding(structure*D(".6"),2),
-            "cartographer":rounding(structure*D(".3"),2)},machine_days=structure,machine_price=computer)
+        days,basis = editing("7. 다", factors_used[terrain_factor], "("+length_text+") ÷ (140 × 8)",
+                              structure, {"senior":10,"engineer":60,"cartographer":30})
+        add(label+" 구조화편집","km",length,days,basis,machine_days=structure,machine_price=computer)
     drawing=map_factor/D(".1528")
-    add("도로 및 지하시설물도 제작편집","㎢",vals["area"],{"senior":drawing/5,"junior":drawing/4,
-        "engineer":drawing/20,"cartographer":drawing/2},machine_days=drawing,machine_price=computer,raw_machine=True)
+    days,basis = editing("5. 가", factors_used[map_factor], fmt(map_factor)+" ÷ (0.0191 × 8)",
+                         drawing, {"senior":20,"junior":25,"engineer":5,"cartographer":50})
+    add("도로 및 지하시설물도 제작편집","㎢",vals["area"],days,basis,
+        machine_days=drawing,machine_price=computer,raw_machine=True)
     totals=[g.entry(summary,label,sum(c[i] for c in costs)) for i,label in enumerate(("재료비 소계","노무비 소계","경비 소계"))]
     direct=g.entry(summary,"직접비 소계",sum(totals))
     overhead=g.entry(summary,"제경비",rounding(totals[1]*vals["overhead"]/100))
@@ -352,8 +492,9 @@ def build(raw):
     net=g.entry(summary,"공급가액",direct+overhead+fee)
     tax=g.entry(summary,"부가가치세",net/10)
     gross=g.entry(summary,"총계",rounding(net+tax))
-    rounded=g.entry(summary,"천 원 단위 절사",rounding(gross,-3))
-    final=g.entry(summary,"최종 적용금액",rounding(rounded,-5))
+    cut = data["cut_unit"]
+    rounded = g.entry(summary, CUTS[cut]+" 미만 절사", rounding(gross, 1-len(str(cut))))
+    final = g.entry(summary,"최종 적용금액",rounded)
     g.entry(cover,"최종 적용금액",final,"원")
     require(0<final.v<=99_999_999_999_999,"적용금액 범위를 확인하세요.")
     # Preserve quantities in the existing editor. Its integer unit price
@@ -378,6 +519,8 @@ def build(raw):
                   design={"schema":1,"inputs":json_value(data),"sheets":g.sheets,"total":int(final.v),
                           "formulas":[[sheet,cell,formula] for (sheet,cell),formula in g.formulas.items()],
                           "numeric_cells":[list(x) for x in sorted(g.numeric_cells)]})
+    summary_costs = [(row[0], D(row[1])) for row in g.sheets[summary] if len(row)==3]
+    snapshot["design"]["pages"] = pages.finish(summary_costs, data)
     return snapshot,g
 
 
@@ -411,16 +554,17 @@ def workbook(snapshot):
                     c.value=value
                 c.alignment=Alignment(vertical="center",wrap_text=True)
                 if c.data_type in ("n","f"):
-                    c.number_format='#,##0.###'
+                    c.number_format = '#,##0.0#####' if D(str(value)) % 1 else '#,##0'
                     if (title,c.coordinate) not in g.formulas:
-                        c.font=Font(color="176C75")
+                        c.font=Font(color="333333")
                 if i==1:
-                    c.font=Font(bold=True,color="FFFFFF")
-                    c.fill=PatternFill("solid",fgColor="176C75")
+                    c.font=Font(bold=True,color="111111")
+                    c.fill=PatternFill("solid",fgColor="EEEEEE")
         for j in range(1,s.max_column+1):
             s.column_dimensions[get_column_letter(j)].width=46 if j==1 else 19
         s.freeze_panes="B2"
         s.sheet_properties.pageSetUpPr.fitToPage=True
+        s.page_setup.paperSize = s.PAPERSIZE_A4
         s.page_setup.orientation="landscape"
         s.page_setup.fitToWidth=1
         s.page_setup.fitToHeight=0

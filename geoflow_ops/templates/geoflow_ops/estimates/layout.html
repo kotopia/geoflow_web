@@ -19,10 +19,34 @@
   .estimate .document td {white-space:normal;overflow-wrap:anywhere}
 }
 {% if design_inputs or s.design and rev.kind == 'design' %}
-@media print {@page {size:A4 landscape;margin:12mm}}
+#design-result-body,.estimate .paper:has(.design-sheet){background:#e9edf1;overflow:auto;container-type:inline-size}
+.estimate .design-sheet{box-sizing:border-box;background:white;color:#111;margin:0 auto 1rem;width:100%;max-width:297mm;min-width:720px;aspect-ratio:297/210;padding:4%;font-size:clamp(9px,1.18cqw,10pt);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.design-sheet h2{font-size:1.9em;text-align:center;letter-spacing:.2em;color:black;margin:0 0 .75em}
+.design-sheet .sheet-caption{margin-bottom:1em}
+.estimate .design-sheet table{border-collapse:collapse;border:1.3px solid #222;width:100%;margin:.6em 0;font-size:1em}
+.estimate .design-sheet :is(th,td){height:2.25em;padding:.15em .35em;border:1px solid #666;white-space:normal;text-align:center;line-height:1.2}
+.estimate .design-sheet th,.design-sheet .cost-grid tbody tr:last-child{background:#eee;font-weight:700}
+.estimate .design-sheet .cost-grid td{text-align:right}
+.estimate .design-sheet .cost-grid td:first-child{text-align:left}
+.estimate .design-sheet[data-section="일위대가"] .cost-grid{table-layout:fixed}
+.estimate .design-sheet[data-section="일위대가"] td{height:2.85em;font-size:.9em}
+.design-sheet p{margin:.6em 0}
+.sheet-end{border-top:1px solid #666;padding-top:.6em;margin-top:1.4em;font-size:.9em}
+.sheet-end b{float:right}
 {% endif %}
 @media print {
+  {% if design_inputs or s.design and rev.kind == 'design' %}
+  @page {size:A4 landscape;margin:12mm}
+  .estimate .paper:has(.design-sheet),.estimate .row:has(.design-sheet){display:block!important;max-width:none!important;width:100%!important;margin:0!important;padding:0!important;container-type:normal;background:white}
+  .estimate .design-sheet{aspect-ratio:auto;width:100%;min-width:0;margin:0;padding:0;font-size:9pt;print-color-adjust:exact}
+  .estimate .design-sheet + .design-sheet{break-before:page}
+  .estimate .design-sheet[data-section="일위대가"] td{height:7.6mm}
+  .estimate .design-sheet .cost-grid td{font-size:8pt}
+  .estimate .design-sheet[data-section="총괄내역서"] :is(th,td){height:6mm;line-height:1.1;padding:.1em .25em}
+  .estimate .design-sheet[data-section="총괄내역서"] .sheet-end{margin-top:.7em}
+  {% else %}
   @page {size:A4;margin:14mm}
+  {% endif %}
   body, .main, main.content, .wrapper {display:block!important;background:white!important;width:100%!important;margin:0!important;padding:0!important}
   .sidebar,.navbar,footer,.no-print,.settings,.settings-toggle {display:none!important}
   .estimate .card,.estimate .card-body,.estimate .table-responsive {box-shadow:none!important;overflow:visible;padding:0!important;margin:0!important}

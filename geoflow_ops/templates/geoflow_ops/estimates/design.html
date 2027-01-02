@@ -4,9 +4,13 @@
 <style>
 #gis-design .terrain-heading{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.3rem;font-weight:600;margin:1.1rem 0 .6rem}
 #gis-design .strip,#facility-picker{display:flex;gap:0;width:100%}
-#gis-design .strip{overflow:hidden;border-radius:.4rem}
+#gis-design .strip{gap:8px;flex-wrap:wrap}
+#gis-design .terrain-cell{flex:1 1 88px;max-width:122px;min-width:0}
+#point-status{display:block;font-size:1.75rem;font-weight:700}
+#gis-design .work-title b{font-size:1.1rem;font-weight:700}
+#scope-length{font-size:1.3rem;font-weight:700;text-align:right}
 #gis-design .strip button,#facility-picker button,#point-modes button{flex:1 1 0;min-width:0;font-weight:600;padding:.5rem .05rem;font-size:clamp(10px,2.7vw,14px);word-break:keep-all}
-#gis-design .strip button{aspect-ratio: .88;max-height:148px;display:flex;justify-content:center;align-items:flex-start;background-repeat:no-repeat;border:0;background-color:#b6dbfa;background-position-y:bottom;box-shadow:inset 0 0 0 1px #fff7;color:#204369}
+#gis-design .strip button{width:100%;height:86px;border-radius:.35rem;display:flex;justify-content:center;align-items:flex-start;background-repeat:no-repeat;border:0;background-color:#b6dbfa;background-position-y:bottom;box-shadow:inset 0 0 0 1px #fff7;color:#204369}
 #gis-design button[aria-pressed=false].picture{filter:grayscale(1);opacity:.72}
 #gis-design .strip button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #3b7ddd;color:#084b9a}
 #gis-design .picture:focus-visible{outline:3px solid #152b49;outline-offset:-4px}
@@ -15,7 +19,8 @@
 #facility-picker button[aria-pressed=true]{border-color:#3b7ddd;color:#1756ae;background:#edf5ff}
 #facility-picker svg{display:block;width:100%;max-width:78px;margin:auto}
 #gis-design [hidden]{display:none!important}
-#gis-design .share{display:grid;grid-template-columns:5em minmax(0,1fr) 5.7em 1em;align-items:center;gap:.4rem;margin-top:.6rem}
+#gis-design .share{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem;margin-top:.6rem}
+#gis-design .share input[type=range]{grid-column:1/-1;cursor:pointer}
 #gis-design .share input{min-width:0;width:100%;accent-color:#3b7ddd}
 #gis-design .share input[type=number]{text-align:right;padding:.35rem .2rem}
 #gis-design .work-title{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-bottom:.6rem}
@@ -31,18 +36,18 @@
  #facility-picker{gap:2px}
 }
 </style>
-<div class="d-flex align-items-center justify-content-between flex-wrap mb-3">
+<div class="no-print d-flex align-items-center justify-content-between flex-wrap mb-3">
   <h1 class="h3 mb-0">{{ heading }} 작성</h1>
   <a class="btn btn-outline-secondary" href="?mode=edit&kind={{ kind }}&pricing=manual{% if source %}&source={{ source.pk }}{% endif %}">직접 입력 방식</a>
 </div>
 {% if current %}
-<form method="get" class="d-flex gap-2 mb-3">
+<form method="get" class="no-print d-flex gap-2 mb-3">
   <input type="hidden" name="mode" value="edit"><input type="hidden" name="pricing" value="gis">
   <label class="visually-hidden" for="basis">작성 기준</label>
   <select id="basis" name="source" class="form-select">{% for doc in sources %}<option value="{{ doc.pk }}" {% if doc.pk == source.pk %}selected{% endif %}>{{ doc }} · {{ doc.total|intcomma }}원</option>{% endfor %}</select><button class="btn btn-outline-primary">불러오기</button>
 </form>
 {% endif %}
-<form id="gis-design" method="post" class="no-print">
+<form id="gis-design" data-new="{% if not design_inputs.point_mode and not design_inputs.point_length %}1{% endif %}" method="post" class="no-print">
   {% csrf_token %}
   <input type="hidden" name="pricing" value="gis"><input type="hidden" name="kind" value="{{ kind }}">
   <input type="hidden" name="action" value="{% if contract %}{{ kind }}{% else %}save{% endif %}">
@@ -89,6 +94,7 @@
           <div id="facility-picker"></div>
           <div id="other-options" class="my-2 d-flex flex-wrap gap-2"></div>
           <div id="facilities"></div>
+          <div id="scope-length" class="border-top pt-2 mt-2"></div>
           <div class="terrain-heading">GIS 지형 구분 · 시설물 공통<small id="map-summary" aria-live="polite"></small></div>
           <div id="map-terrain"></div>
           <label class="my-3">사업면적 (㎢)<input type="number" min="0" step=".001" class="form-control" data-key="area"></label>
@@ -110,7 +116,11 @@
     </div>
     <aside class="col-xl-4">
       <div class="card"><div class="card-body">
-        <div class="rounded p-3 text-white" style="background:#176c75"><div>최종 적용금액</div><strong class="h2 d-block my-2 text-white" id="design-total">—</strong><small>성과심사비 제외 · 10만 원 미만 절사</small></div>
+        <div class="rounded p-3 bg-light"><div>최종 적용금액</div><strong class="h2 d-block my-2 text-primary" id="design-total">—</strong><small>성과심사비 제외</small>
+          <label for="cut-unit" class="form-label d-block mt-2">최종 금액 절사</label>
+          <select class="form-select" id="cut-unit" data-key="cut_unit">
+            {% for value, label in cut_units.items %}<option value="{{ value|unlocalize }}"{% if value == default_cut %} selected{% endif %}>{{ label }} 미만 절사</option>{% endfor %}
+          </select></div>
         <div class="mt-2 small" id="scope-note"></div><div class="mt-3" id="design-costs"></div>
         <p id="design-error" class="text-danger small" role="alert"></p>
         <button class="btn btn-outline-primary w-100 mb-2" type="button" id="calculate-design">산식 확인</button>
@@ -143,4 +153,4 @@
 {{ rates|json_script:"design-rates" }}
 {{ rate_sets|json_script:"design-rate-sets" }}
 {% endblock %}
-{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}?v=gis-landscape-2"></script>{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'geoflow_ops/js/design-estimates.js' %}?v=gis-print-3"></script>{% endblock %}

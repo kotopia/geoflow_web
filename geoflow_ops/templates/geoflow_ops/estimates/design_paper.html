@@ -1,9 +1,13 @@
+{% if s.design.pages %}<div class="no-print">{% endif %}
 {% load humanize %}
 <div class="d-flex align-items-center justify-content-between my-3">
   <h2 class="h4">설계내역서 · {{ rev.seq }}차</h2>
   <strong class="h4 text-primary">{{ s.total|intcomma }}원</strong>
 </div>
 <p class="text-muted">{{ s.design.inputs.year }}년 단가 · {{ s.design.inputs.rate_source }}</p>
+{% if s.design.pages %}</div>
+{% include "geoflow_ops/estimates/design_pages.html" with report=s.design %}
+{% else %}
 {% for title, rows in s.design.sheets.items %}
 <section class="document my-4">
   <h3 class="h5 mb-3">{{ title }}</h3>
@@ -16,4 +20,5 @@
   </table></div>
 </section>
 {% endfor %}
+{% endif %}
 <p class="multiline">{{ s.note }}</p>

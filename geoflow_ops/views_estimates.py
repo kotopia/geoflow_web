@@ -7,6 +7,7 @@ from django.db import IntegrityError
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
@@ -152,7 +153,9 @@ def workspace(request, pk=None, *, contract=False):
                 return JsonResponse({"error": " ".join(exc.messages)}, status=400)
             if request.POST["action"] == "preview_gis_xlsx":
                 return design_xlsx(snapshot)
-            return JsonResponse({k: snapshot["design"][k] for k in ("sheets", "total")})
+            report = snapshot["design"]
+            html = render_to_string(ROOT + "design_pages.html", {"report": report})
+            return JsonResponse({"sheets": report["sheets"], "total": report["total"], "html": html})
         return write(request, alias, pk, contract)
     owner = (
         get_object_or_404(
@@ -222,7 +225,7 @@ def workspace(request, pk=None, *, contract=False):
                 design_inputs=(source.snapshot["design"]["inputs"]
                                if source and source.snapshot.get("design") else design.default_inputs()),
                 facilities=design.FACILITIES, point_terrain=design.PT, db_terrain=design.DB,
-                rates=design.PRICES,
+                rates=design.PRICES, cut_units=design.CUTS, default_cut=design.DEFAULT_CUT,
                 rate_sets=rate_sets(alias) if not contract else [],
 
             )
