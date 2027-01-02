@@ -224,3 +224,11 @@ tenant 조회는 DB 읽기 전용 transaction으로 수행하며 저장소에 �
 회사 선택은 검색 기준이며 회사별 자료 비공개 권한을 뜻하지 않는다. 관심/숨김은 개인 범위,
 메모는 기존 테넌트 공유 범위를 유지한다. 상세 규칙과 migration은
 [중앙 입찰 수집 전환](../bids/central-collection-transition.md#회사별-맞춤검색과-간소화-목록-2026-11)을 따른다.
+
+### 장비·차량대장 운영 적용
+
+승인 범위는 기업정보 활성 테넌트 한 곳의 0088 테이블 및 이력 추가와 서비스 배포다.
+company-assets-deploy.yml은 동일 SHA의 release preflight와 기업정보 PostgreSQL·브라우저 검증을
+확인한 뒤 production 승인 후 실행한다. activate_company_assets가 대상·파일 해시·0050 이력·단일 계획을
+검사하며 --apply --backup-dir에서 비공개 백업을 검증한 뒤 트랜잭션으로 적용한다.
+--verify로 열·고유 인덱스·이력을 확인한다. 배포 SHA, 서비스 및 로그인 응답은 실행 기록으로 확인한다.

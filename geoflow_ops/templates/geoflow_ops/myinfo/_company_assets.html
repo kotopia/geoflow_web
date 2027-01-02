@@ -1,13 +1,17 @@
 {% url 'tenant:myinfo_orgunit_detail' obj.pk as company_url %}
 <div id="asset-register">
   <div class="row g-3 mb-3 company-stats">
-    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="all">전체 보유<strong class="fs-3 mt-1"></strong></button></div>
-    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="equipment">보유 장비<strong class="fs-3 mt-1"></strong></button></div>
-    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="vehicle">차량<strong class="fs-3 mt-1"></strong></button></div>
-    <div class="col-3"><button type="button" class="card card-body w-100 text-start" data-filter="due">만료 임박 · 30일 이내<strong class="fs-3 mt-1 text-warning"></strong></button></div>
+    <div class="col-6 col-lg-3"><button type="button" class="card card-body w-100 h-100 text-start position-relative" data-filter="all"><i class="position-absolute top-0 end-0 m-3 text-primary" data-feather="layers"></i>전체 보유<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-6 col-lg-3"><button type="button" class="card card-body w-100 h-100 text-start position-relative" data-filter="equipment"><i class="position-absolute top-0 end-0 m-3 text-primary" data-feather="camera"></i>보유 장비<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-6 col-lg-3"><button type="button" class="card card-body w-100 h-100 text-start position-relative" data-filter="vehicle"><i class="position-absolute top-0 end-0 m-3 text-primary" data-feather="truck"></i>차량<strong class="fs-3 mt-1"></strong></button></div>
+    <div class="col-6 col-lg-3"><button type="button" class="card card-body w-100 h-100 text-start position-relative" data-filter="due"><i class="position-absolute top-0 end-0 m-3 text-warning" data-feather="clock"></i>만료 임박 · 30일 이내<strong class="fs-3 mt-1 text-warning"></strong></button></div>
   </div>
   <section class="card">
-    <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+    <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
+      <h2 class="card-title mb-0">장비·차량대장</h2>
+      {% if can_edit %}<a class="btn btn-primary" id="asset-add" href="?section=assets&amp;new=1">＋ 장비·차량 등록</a>{% endif %}
+    </div>
+    <div class="card-body pt-0 d-flex align-items-center gap-2 flex-wrap">
       <div class="btn-group" aria-label="자산 구분">
         <button class="btn btn-outline-primary" data-filter="all">전체</button>
         <button class="btn btn-outline-primary" data-filter="equipment">장비</button>
@@ -19,16 +23,15 @@
       <select class="form-select w-auto" id="asset-status" aria-label="사용 상태"><option value="">전체 상태</option>
         {% for key,label in states %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
       </select>
-      <input class="form-control ms-auto" style="max-width:285px" type="search" id="asset-query" aria-label="대장 검색" placeholder="명칭, 모델명, 제조번호, 차량번호 검색">
+      <input class="form-control ms-auto" style="max-width:285px" type="search" id="asset-query" aria-label="대장 검색" placeholder="명칭, 모델명, 제조번호, 차량번호, 담당자 검색">
       <button class="btn btn-outline-secondary" id="asset-reset">초기화</button>
-      {% if can_edit %}<a class="btn btn-primary" id="asset-add" href="?section=assets&amp;new=1">＋ 장비·차량 등록</a>{% endif %}
     </div>
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0">
         <thead class="table-light"><tr><th>구분</th><th>장비명 / 차량명</th><th>제조번호 / 차량번호</th><th>소속</th><th>관리 담당자</th><th>사용 상태</th><th>만료일</th></tr></thead>
         <tbody>
           {% for item in assets %}
-          <tr data-kind="{{ item.kind }}" data-unit="{{ item.company_id }}" data-status="{{ item.status }}" data-due="{{ item.due|yesno:'1,0' }}" style="cursor:pointer">
+          <tr tabindex="0" data-kind="{{ item.kind }}" data-unit="{{ item.company_id }}" data-status="{{ item.status }}" data-due="{{ item.due|yesno:'1,0' }}" style="cursor:pointer">
             <td><span class="badge {% if item.kind == 'equipment' %}bg-primary{% else %}bg-secondary{% endif %}">{{ item.get_kind_display }}</span></td>
             <td><a class="fw-bold text-body" href="{% url 'tenant:myinfo_orgunit_detail' item.company_id %}?section=assets&amp;record={{ item.pk }}">{{ item.name }}</a>
               <div class="text-muted small">{% if item.model_year %}{{ item.model_year|stringformat:"d" }}년식{% else %}{{ item.model }}{% endif %}</div></td>

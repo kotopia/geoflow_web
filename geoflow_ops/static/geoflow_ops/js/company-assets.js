@@ -38,6 +38,9 @@
       add.href = path + '?section=assets&new=1&kind=' + (filter === 'vehicle' ? 'vehicle' : 'equipment');
     }
   }
+  for (const row of rows) row.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === row) row.querySelector('a').click();
+  });
   for (const row of rows) row.addEventListener('click', event => {
     if (!event.target.closest('a')) row.querySelector('a').click();
   });
