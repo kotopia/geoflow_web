@@ -42,6 +42,8 @@
   .estimate .design-sheet + .design-sheet{break-before:page}
   .estimate .design-sheet[data-section="일위대가"] td{height:7.6mm}
   .estimate .design-sheet .cost-grid td{font-size:8pt}
+  .estimate .design-sheet[data-section="총괄내역서"] :is(th,td){height:6mm;line-height:1.1;padding:.1em .25em}
+  .estimate .design-sheet[data-section="총괄내역서"] .sheet-end{margin-top:.7em}
   {% else %}
   @page {size:A4;margin:14mm}
   {% endif %}
