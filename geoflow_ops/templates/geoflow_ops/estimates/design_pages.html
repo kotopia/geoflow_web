@@ -1,0 +1,28 @@
+{% for page in report.pages %}
+<section class="design-sheet" data-section="{{ page.section }}">
+  <h2>{{ page.title }}</h2>
+  <div class="sheet-caption"><strong>{{ report.inputs.project }}</strong>　{{ page.subtitle }}</div>
+  {% if page.grid %}
+    <table class="cost-grid">
+      <thead>
+        <tr><th rowspan="2" style="width:19%">공정 / 직종</th><th rowspan="2">수량</th><th rowspan="2" style="width:4%">단위</th>
+          <th colspan="2">재료비</th><th colspan="2">노무비</th><th colspan="2">경비</th><th colspan="2">합계</th><th rowspan="2">비고</th></tr>
+        <tr><th>단가</th><th>금액</th><th>단가</th><th>금액</th><th>단가</th><th>금액</th><th>단가</th><th>금액</th></tr>
+      </thead>
+      <tbody>
+      {% for row in page.grid %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      {% for label,value in page.costs %}<tr><td colspan="9">{{ label }}</td><td colspan="3">{{ value }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+  {% for block in page.blocks %}
+    {% if block.header %}
+      <table>
+        <thead><tr>{% for text in block.header %}<th>{{ text }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in block.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    {% else %}<p>{{ block }}</p>{% endif %}
+  {% endfor %}
+  <div class="sheet-end">{{ report.inputs.service }}　·　{{ report.inputs.recipient }}　 /　성과심사비 제외　 /　금액 단위 원 <b>{{ forloop.counter }} / {{ report.pages|length }}</b></div>
+</section>
+{% endfor %}

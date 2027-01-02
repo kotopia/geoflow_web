@@ -34,6 +34,39 @@ def mixed():
 
 
 class DesignTests(SimpleTestCase):
+    def test_cut_units_and_saved_workbook(self):
+        data = sample()
+        data.pop("cut_unit")
+        self.assertEqual(design.build(data)[0]["total"], 9900000)
+        for unit, amount in [(1000,9973000), (10000,9970000), (100000,9900000), (1000000,9000000)]:
+            snapshot, _ = design.build(dict(data, cut_unit=str(unit)))
+            self.assertEqual(snapshot["total"], amount)
+            self.assertEqual(snapshot["design"]["inputs"]["cut_unit"], unit)
+            sheet = load_workbook(BytesIO(design.workbook(snapshot)))["총괄내역서"]
+            self.assertTrue(sheet.cell(sheet.max_row-1, 2).value.endswith(f",{1-len(str(unit))})"))
+        for invalid in [0, 5000, "1.5", None, "NaN"]:
+            with self.assertRaises(ValidationError):
+                design.build(dict(data, cut_unit=invalid))
+
+    def test_report_uses_selected_terrain_and_fixed_rows(self):
+        snap, _ = design.build(dict(sample(), project="<script>test</script>"))
+        report = snap["design"]
+        pages = report["pages"]
+        self.assertEqual(len(pages), 13)
+        units = [p for p in pages if p["section"] == "일위대가"]
+        self.assertEqual(len(units), 5)
+        for page in units:
+            self.assertEqual(len(page["grid"]), 16)
+            self.assertFalse(any(page["grid"][14]))
+            self.assertEqual(page["grid"][15][0], "합계")
+        html = get_template("geoflow_ops/estimates/design_pages.html").render({"report":report})
+        self.assertNotIn("<script>", html)
+        for label in ("시가지 100%", "정보처리기사", "유지관리비", "5,699,090"):
+            self.assertIn(label, html)
+        self.assertNotIn("산악지", html)
+        self.assertNotIn("지하매설물탐지기", html)
+        self.assertIn("지하매설물탐지기", str(design.build(mixed())[0]["design"]["pages"]))
+
     def test_original_reference_and_all_facilities(self):
         for kind, total in (("water",9900000),("sewer",8500000),("gas",9700000),
                             ("power",9000000),("telecom",9000000)):
